@@ -1,8 +1,10 @@
 package com.ragcapstone.ingestion.redaction;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.ragcapstone.ingestion.RedactionSummary;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -105,5 +107,30 @@ class SensitiveDataRedactorTest {
     RedactionSummary sum = RedactionSummary.sum(List.of(a, b));
     assertThat(sum.countsByType()).isEqualTo(Map.of("EMAIL", 2, "SSN", 1));
     assertThat(RedactionSummary.sum(List.of()).countsByType()).isEmpty();
+  }
+
+  @Test
+  void redactsPathologicalInputWithinATimeBoundWithoutErrors() {
+    List<String> inputs =
+        List.of(
+            "x@" + "a.".repeat(2_000),
+            "a".repeat(2_000_000),
+            "a.".repeat(1_000_000),
+            "eyJ".repeat(600_000),
+            "a.".repeat(700_000) + "b");
+    for (String input : inputs) {
+      RedactionResult r =
+          assertTimeoutPreemptively(Duration.ofSeconds(10), () -> redactor.redact(input));
+      assertThat(r.text()).isNotNull();
+    }
+  }
+
+  @Test
+  void keepsRedactingEmailsAndUrlCredentialsAroundLongRuns() {
+    String run = "a".repeat(5_000);
+    RedactionResult r = redactor.redact(run + " write to fake.user@example.co.uk now " + run);
+    assertThat(r.text()).contains("[REDACTED:EMAIL]").doesNotContain("fake.user");
+    RedactionResult url = redactor.redact(run + " postgres://test-user:fake-pass@localhost/db");
+    assertThat(url.text()).contains("[REDACTED:SECRET]").doesNotContain("fake-pass");
   }
 }

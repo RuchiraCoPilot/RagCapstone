@@ -73,10 +73,11 @@ public class InjectionScanner {
 
   /** One {@link SignatureMatch} per hit. */
   public List<SignatureMatch> scan(String text) {
-    String copy = matchingCopy(text);
+    String copy = matchingCopy(text, false);
+    String lineCopy = matchingCopy(text, true);
     List<SignatureMatch> matches = new ArrayList<>();
     for (InjectionSignatures.Signature signature : signatures.signatures()) {
-      Matcher matcher = signature.pattern().matcher(copy);
+      Matcher matcher = signature.pattern().matcher(signature.lineAware() ? lineCopy : copy);
       while (matcher.find()) {
         int tokens = tokenCounter.count(matcher.group());
         matches.add(new SignatureMatch(signature.category(), signature.id(), tokens));
@@ -85,13 +86,20 @@ public class InjectionScanner {
     return matches;
   }
 
-  private String matchingCopy(String text) {
+  private String matchingCopy(String text, boolean keepLines) {
     String decoded = Parser.unescapeEntities(percentDecode(text), false);
     String cleaned = normalizer.normalize(decoded).text();
     String folded = fold(cleaned.toLowerCase(Locale.ROOT));
-    String collapsed = WHITESPACE.matcher(folded).replaceAll(" ");
+    String collapsed = collapseWhitespace(folded, keepLines);
     String payloads = decodedBase64Blobs(cleaned);
     return payloads.isEmpty() ? collapsed : collapsed + " " + payloads;
+  }
+
+  /** Collapses whitespace runs; with {@code keepLines}, a run holding a line break becomes one. */
+  private static String collapseWhitespace(String text, boolean keepLines) {
+    return WHITESPACE
+        .matcher(text)
+        .replaceAll(run -> keepLines && run.group().indexOf('\n') >= 0 ? "\n" : " ");
   }
 
   private static String percentDecode(String text) {

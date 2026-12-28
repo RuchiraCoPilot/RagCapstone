@@ -6,18 +6,25 @@ import static com.ragcapstone.ingestion.loading.SupportedMediaTypes.PDF;
 import static com.ragcapstone.ingestion.loading.SupportedMediaTypes.PPTX;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import com.ragcapstone.config.IngestionProperties;
 import com.ragcapstone.ingestion.DocumentSource;
+import com.ragcapstone.ingestion.screening.HiddenTextDetector;
+import com.ragcapstone.ingestion.screening.HiddenTextFindings;
 import com.ragcapstone.support.DocumentFixtures;
 import com.ragcapstone.support.IngestionTestContext;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.apache.tika.parser.AutoDetectParser;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 class DocumentLoaderServiceTest {
 
@@ -255,5 +262,63 @@ class DocumentLoaderServiceTest {
     for (Throwable c = t; c != null; c = c.getCause()) {
       assertThat(String.valueOf(c.getMessage())).doesNotContain(PHRASE);
     }
+  }
+
+  /** A loader whose hidden-text detector is replaced by {@code detector}; all else is real. */
+  private static void withLoaderUsing(
+      HiddenTextDetector detector, String property, Consumer<DocumentLoaderService> c) {
+    IngestionTestContext.runner(property)
+        .run(ctx -> {
+          assertThat(ctx).hasNotFailed();
+          c.accept(
+              new DocumentLoaderService(
+                  ctx.getBean(AutoDetectParser.class),
+                  ctx.getBean("tikaParseExecutor", ThreadPoolTaskExecutor.class),
+                  detector,
+                  ctx.getBean(IngestionProperties.class)));
+        });
+  }
+
+  @Test
+  void hiddenTextInspectionThatNeverReturnsIsCutOffByTheParseTimeout() {
+    HiddenTextDetector neverReturns =
+        new HiddenTextDetector() {
+          @Override
+          public HiddenTextFindings detect(byte[] content, String mediaType) {
+            try {
+              Thread.sleep(Duration.ofMinutes(5));
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            return HiddenTextFindings.NONE;
+          }
+        };
+    withLoaderUsing(
+        neverReturns,
+        "rag.ingestion.parse-timeout=300ms",
+        loader ->
+            assertTimeoutPreemptively(
+                Duration.ofSeconds(20),
+                () ->
+                    assertThatThrownBy(
+                            () -> loader.load(source("a.docx", DocumentFixtures.docx(PHRASE))))
+                        .isInstanceOf(UnreadableDocumentException.class)));
+  }
+
+  @Test
+  void hiddenTextOverTheCharacterLimitIsTooLarge() {
+    HiddenTextDetector lots =
+        new HiddenTextDetector() {
+          @Override
+          public HiddenTextFindings detect(byte[] content, String mediaType) {
+            return new HiddenTextFindings(java.util.List.of("h".repeat(40), "h".repeat(40)));
+          }
+        };
+    withLoaderUsing(
+        lots,
+        "rag.ingestion.max-extracted-characters=50",
+        loader ->
+            assertThatThrownBy(() -> loader.load(source("a.docx", DocumentFixtures.docx("hi"))))
+                .isInstanceOf(DocumentTooLargeException.class));
   }
 }

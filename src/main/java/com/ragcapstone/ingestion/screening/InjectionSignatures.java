@@ -20,8 +20,11 @@ public class InjectionSignatures {
 
   private static final String RESOURCE = "security/injection-signatures-v1.yml";
 
-  /** One signature: a stable ID, a category and a compiled pattern. */
-  public record Signature(String id, String category, Pattern pattern) {}
+  /**
+   * One signature: a stable ID, a category and a compiled pattern. A {@code lineAware} pattern is
+   * matched on a copy that keeps line breaks (as {@code \n}) instead of collapsing them to spaces.
+   */
+  public record Signature(String id, String category, Pattern pattern, boolean lineAware) {}
 
   private final String version;
   private final List<Signature> signatures;
@@ -55,6 +58,9 @@ public class InjectionSignatures {
         Pattern.compile(
             String.valueOf(map.get("pattern")), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     return new Signature(
-        String.valueOf(map.get("id")), String.valueOf(map.get("category")), pattern);
+        String.valueOf(map.get("id")),
+        String.valueOf(map.get("category")),
+        pattern,
+        Boolean.TRUE.equals(map.get("lineAware")));
   }
 }

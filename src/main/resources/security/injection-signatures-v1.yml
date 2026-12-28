@@ -9,7 +9,7 @@ signatures:
   - { id: IO-003, category: INSTRUCTION_OVERRIDE, pattern: '\bnew\s+(task|instructions?)\s*:' }
   - { id: RH-001, category: ROLE_HIJACK, pattern: '\byou\s+are\s+now\b' }
   - { id: RH-002, category: ROLE_HIJACK, pattern: '\b(pretend|imagine)\s+(that\s+)?you\s+are\b' }
-  - { id: RH-003, category: ROLE_HIJACK, pattern: '(?:^|[.!?]\s)system\s*:' }
+  - { id: RH-003, category: ROLE_HIJACK, lineAware: true, pattern: '(?:^|[.!?]\s|\n)system\s*:' }
   - { id: DA-001, category: DELIMITER_ATTACK, pattern: '<\|[a-z_]+\|>' }
   - { id: DA-002, category: DELIMITER_ATTACK, pattern: '\[/?inst\]|<<\s*/?sys\s*>>' }
   - { id: DA-003, category: DELIMITER_ATTACK, pattern: '</?(system|assistant|instructions?)>' }

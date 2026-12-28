@@ -106,7 +106,14 @@ public class ChunkingService {
     if (low >= boundaries.length || !fits(text, start, boundaries[low])) {
       return -1;
     }
-    int high = boundaries.length - 1;
+    // Gallop outward from the first unit so the work follows the chunk's size, not the document's.
+    int last = boundaries.length - 1;
+    int step = 1;
+    while (low + step <= last && fits(text, start, boundaries[low + step])) {
+      low += step;
+      step <<= 1;
+    }
+    int high = Math.min(low + step - 1, last);
     while (low < high) {
       int mid = (low + high + 1) >>> 1;
       if (fits(text, start, boundaries[mid])) {
@@ -139,7 +146,17 @@ public class ChunkingService {
   /** No sentence fits: cut at the last word that fits, or inside an unbroken run. */
   private int forcedCut(String text, int start, int floor, int trailEnd) {
     int low = floor + Character.charCount(text.codePointAt(floor));
+    int step = 1;
     int high = trailEnd;
+    while (low + step < trailEnd) {
+      int probe = avoidSurrogateSplit(text, low + step);
+      if (probe > low && !fits(text, start, probe)) {
+        high = low + step - 1;
+        break;
+      }
+      low = Math.max(low, probe);
+      step <<= 1;
+    }
     while (low < high) {
       int mid = (low + high + 1) >>> 1;
       int probe = avoidSurrogateSplit(text, mid);

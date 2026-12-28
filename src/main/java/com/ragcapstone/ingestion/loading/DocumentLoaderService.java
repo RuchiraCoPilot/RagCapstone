@@ -65,7 +65,6 @@ public class DocumentLoaderService {
     if (!SupportedMediaTypes.isSupported(mediaType)) {
       throw new UnsupportedDocumentTypeException(sha256, mediaType);
     }
-    HiddenTextFindings hidden = inspectHiddenText(bytes, sha256, mediaType);
     Parsed parsed = parseWithTimeout(bytes, sha256, mediaType);
     return new LoadedDocument(
         UUID.randomUUID(),
@@ -75,7 +74,7 @@ public class DocumentLoaderService {
         SupportedMediaTypes.PDF.equals(mediaType),
         parsed.pages(),
         parsed.metadata(),
-        hidden);
+        parsed.hidden());
   }
 
   private static byte[] readBytes(DocumentSource source) {
@@ -102,18 +101,10 @@ public class DocumentLoaderService {
     }
   }
 
-  private HiddenTextFindings inspectHiddenText(byte[] bytes, String sha256, String mediaType) {
-    try {
-      return hiddenTextDetector.detect(bytes, mediaType);
-    } catch (IOException | RuntimeException e) {
-      throw new UnreadableDocumentException(sha256, mediaType, e);
-    }
-  }
-
   private Parsed parseWithTimeout(byte[] bytes, String sha256, String mediaType) {
     Future<Parsed> future;
     try {
-      future = executor.submit(() -> parse(bytes));
+      future = executor.submit(() -> inspectAndParse(bytes, mediaType));
     } catch (TaskRejectedException e) {
       throw new UnreadableDocumentException(sha256, mediaType, e);
     }
@@ -141,6 +132,20 @@ public class DocumentLoaderService {
     return new UnreadableDocumentException(sha256, mediaType, failure);
   }
 
+  /**
+   * Runs on the bounded parse pool under the same timeout as the parse: hidden-text inspection
+   * first (a detector failure is an unreadable document), then the Tika parse.
+   */
+  private Parsed inspectAndParse(byte[] bytes, String mediaType) throws Exception {
+    HiddenTextFindings hidden = hiddenTextDetector.detect(bytes, mediaType);
+    long hiddenCharacters = hidden.hiddenTexts().stream().mapToLong(String::length).sum();
+    if (hiddenCharacters > properties.maxExtractedCharacters()) {
+      throw new TextLimitExceededException();
+    }
+    Parsed parsed = parse(bytes);
+    return new Parsed(parsed.pages(), parsed.metadata(), hidden);
+  }
+
   private Parsed parse(byte[] bytes) throws Exception {
     PageTrackingContentHandler handler =
         new PageTrackingContentHandler(properties.maxExtractedCharacters());
@@ -148,7 +153,7 @@ public class DocumentLoaderService {
     try (TikaInputStream in = TikaInputStream.get(bytes)) {
       parser.parse(in, handler, metadata, TikaParserConfig.newParseContext());
     }
-    return new Parsed(handler.pages(), collectMetadata(metadata));
+    return new Parsed(handler.pages(), collectMetadata(metadata), HiddenTextFindings.NONE);
   }
 
   private static Map<String, String> collectMetadata(Metadata metadata) {
@@ -165,5 +170,6 @@ public class DocumentLoaderService {
     return collected;
   }
 
-  private record Parsed(List<String> pages, Map<String, String> metadata) {}
+  private record Parsed(
+      List<String> pages, Map<String, String> metadata, HiddenTextFindings hidden) {}
 }

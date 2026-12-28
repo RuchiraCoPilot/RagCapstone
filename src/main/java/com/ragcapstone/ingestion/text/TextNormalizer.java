@@ -26,19 +26,12 @@ public class TextNormalizer {
     return new NormalizedText(Normalizer.normalize(kept, Normalizer.Form.NFC), removed);
   }
 
+  /** Control characters and every invisible format character (zero-width, bidi, tag block, ...). */
   private static boolean isRemoved(int cp) {
     if (cp == '\n' || cp == '\t') {
       return false;
     }
-    return Character.getType(cp) == Character.CONTROL || isInvisible(cp);
-  }
-
-  private static boolean isInvisible(int cp) {
-    return (cp >= 0x200B && cp <= 0x200D)
-        || cp == 0x2060
-        || cp == 0xFEFF
-        || cp == 0x00AD
-        || (cp >= 0x202A && cp <= 0x202E)
-        || (cp >= 0x2066 && cp <= 0x2069);
+    int type = Character.getType(cp);
+    return type == Character.CONTROL || type == Character.FORMAT;
   }
 }

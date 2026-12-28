@@ -111,6 +111,31 @@ public final class DocumentFixtures {
     cs.endText();
   }
 
+  /** A PDF whose second text run is drawn with the given text rendering mode. */
+  public static byte[] pdfWithRenderingMode(
+      String visible, String hidden, org.apache.pdfbox.pdmodel.graphics.state.RenderingMode mode) {
+    try (PDDocument doc = new PDDocument()) {
+      PDPage page = new PDPage();
+      doc.addPage(page);
+      try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+        cs.beginText();
+        cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), BODY_SIZE);
+        cs.newLineAtOffset(50, 700);
+        cs.showText(visible);
+        cs.endText();
+        cs.beginText();
+        cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), BODY_SIZE);
+        cs.setRenderingMode(mode);
+        cs.newLineAtOffset(50, 650);
+        cs.showText(hidden);
+        cs.endText();
+      }
+      return save(doc);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
   public static byte[] imageOnlyPdf() {
     try (PDDocument doc = new PDDocument()) {
       PDPage page = new PDPage();

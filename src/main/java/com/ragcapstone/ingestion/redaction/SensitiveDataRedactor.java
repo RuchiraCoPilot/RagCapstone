@@ -26,9 +26,9 @@ public class SensitiveDataRedactor {
               + "|\\bgh[pousr]_[A-Za-z0-9]{36,}"
               + "|\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b"
               + "|\\bBearer\\s+[A-Za-z0-9._~+/-]{16,}=*"
-              + "|\\beyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}"
+              + "|\\beyJ[A-Za-z0-9_-]{5,4096}\\.[A-Za-z0-9_-]{5,4096}\\.[A-Za-z0-9_-]{5,4096}"
               + "|-----BEGIN [A-Z ]*PRIVATE KEY-----[^\\n]*"
-              + "|\\b[A-Za-z][A-Za-z0-9+.-]*://[^\\s:/@]+:[^\\s@/]+@\\S*");
+              + "|(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\\s:/@]+:[^\\s@/]+@\\S*");
   private static final Pattern KEY_VALUE =
       Pattern.compile(
           "(\\b(?:password|passwd|secret|token|api[_-]?key|key)\\s*[:=]\\s*[\"']?)([^\\s\"']{"
@@ -36,7 +36,9 @@ public class SensitiveDataRedactor {
               + ",})",
           Pattern.CASE_INSENSITIVE);
   private static final Pattern EMAIL =
-      Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}");
+      Pattern.compile(
+          "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}"
+              + "(?:\\.[A-Za-z0-9-]{1,63}){0,8}\\.[A-Za-z]{2,24}");
   private static final Pattern IBAN =
       Pattern.compile("\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\\b");
   private static final Pattern CARD = Pattern.compile("\\b(?:\\d[ -]?){12,18}\\d\\b");

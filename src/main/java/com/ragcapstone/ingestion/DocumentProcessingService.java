@@ -27,12 +27,17 @@ public class DocumentProcessingService {
   private static final Logger LOG = LoggerFactory.getLogger(DocumentProcessingService.class);
   private static final Logger SECURITY = LoggerFactory.getLogger("ragcapstone.security");
 
-  private static final String UNREADABLE_MESSAGE =
-      "'%s' could not be read (it may be corrupt or encrypted) and was skipped.";
-  private static final String UNSUPPORTED_MESSAGE =
-      "'%s' is not a PDF, DOCX, PPTX or HTML file and was skipped.";
-  private static final String TOO_LARGE_MESSAGE =
-      "'%s' has more text than the limit allows and was skipped.";
+  private static final Failure UNREADABLE =
+      new Failure(
+          DocumentStatus.UNREADABLE,
+          "'%s' could not be read (it may be corrupt or encrypted) and was skipped.");
+  private static final Failure UNSUPPORTED =
+      new Failure(
+          DocumentStatus.UNSUPPORTED_TYPE,
+          "'%s' is not a PDF, DOCX, PPTX or HTML file and was skipped.");
+  private static final Failure TOO_LARGE =
+      new Failure(
+          DocumentStatus.TOO_LARGE, "'%s' has more text than the limit allows and was skipped.");
   private static final String EMPTY_MESSAGE =
       "No text could be extracted from '%s'; no chunks were produced.";
 
@@ -73,7 +78,7 @@ public class DocumentProcessingService {
           result.status(),
           e.getClass().getSimpleName());
     } catch (RuntimeException e) {
-      result = unreadable(source.name(), null, null);
+      result = failed(source.name(), UNREADABLE, Identity.UNKNOWN);
       LOG.error(
           "Unexpected failure name={} status={} exception={}",
           source.name(),
@@ -102,62 +107,49 @@ public class DocumentProcessingService {
             : screening.screenChunks(chunking.chunk(cleaned.document()));
     logScreening(loaded, decision, chunks);
     if (chunks.isEmpty()) {
+      String message = EMPTY_MESSAGE.formatted(loaded.documentName());
       return loadedResult(
-          loaded,
-          DocumentStatus.EMPTY,
-          EMPTY_MESSAGE.formatted(loaded.documentName()),
-          decision,
-          cleaned,
-          chunks);
+          loaded, cleaned, new Outcome(DocumentStatus.EMPTY, message, decision, chunks));
     }
     String message = "Produced " + chunks.size() + " chunks.";
-    return loadedResult(loaded, DocumentStatus.CHUNKED, message, decision, cleaned, chunks);
+    return loadedResult(
+        loaded, cleaned, new Outcome(DocumentStatus.CHUNKED, message, decision, chunks));
   }
 
   private static DocumentResult loadedResult(
-      LoadedDocument loaded,
-      DocumentStatus status,
-      String message,
-      DocumentScreening decision,
-      DocumentCleaner.Cleaned cleaned,
-      List<DocumentChunk> chunks) {
+      LoadedDocument loaded, DocumentCleaner.Cleaned cleaned, Outcome outcome) {
     return new DocumentResult(
         loaded.documentName(),
-        status,
-        message,
+        outcome.status(),
+        outcome.message(),
         loaded.documentId(),
         loaded.sha256(),
         loaded.mediaType(),
         loaded.pageCount(),
-        decision,
+        outcome.decision(),
         cleaned.redactions(),
-        chunks);
+        outcome.chunks());
   }
 
   private static DocumentResult failure(String name, DocumentLoadException e) {
+    Identity identity = new Identity(e.sha256(), e.mediaType());
     if (e instanceof UnsupportedDocumentTypeException) {
-      return failed(
-          name, DocumentStatus.UNSUPPORTED_TYPE, UNSUPPORTED_MESSAGE, e.sha256(), e.mediaType());
+      return failed(name, UNSUPPORTED, identity);
     }
     if (e instanceof DocumentTooLargeException) {
-      return failed(name, DocumentStatus.TOO_LARGE, TOO_LARGE_MESSAGE, e.sha256(), e.mediaType());
+      return failed(name, TOO_LARGE, identity);
     }
-    return unreadable(name, e.sha256(), e.mediaType());
+    return failed(name, UNREADABLE, identity);
   }
 
-  private static DocumentResult unreadable(String name, String sha256, String mediaType) {
-    return failed(name, DocumentStatus.UNREADABLE, UNREADABLE_MESSAGE, sha256, mediaType);
-  }
-
-  private static DocumentResult failed(
-      String name, DocumentStatus status, String template, String sha256, String mediaType) {
+  private static DocumentResult failed(String name, Failure failure, Identity identity) {
     return new DocumentResult(
         name,
-        status,
-        template.formatted(name),
+        failure.status(),
+        failure.template().formatted(name),
         null,
-        sha256,
-        mediaType,
+        identity.sha256(),
+        identity.mediaType(),
         null,
         null,
         null,
@@ -186,4 +178,19 @@ public class DocumentProcessingService {
         decision.signatureVersion(),
         flaggedChunks);
   }
+
+  /** The status and message template of a file that produced no result of its own. */
+  private record Failure(DocumentStatus status, String template) {}
+
+  /** What is known of a file that failed: its hash and media type, when it got that far. */
+  private record Identity(String sha256, String mediaType) {
+    static final Identity UNKNOWN = new Identity(null, null);
+  }
+
+  /** The status, message, screening decision and chunks of a document that was loaded. */
+  private record Outcome(
+      DocumentStatus status,
+      String message,
+      DocumentScreening decision,
+      List<DocumentChunk> chunks) {}
 }

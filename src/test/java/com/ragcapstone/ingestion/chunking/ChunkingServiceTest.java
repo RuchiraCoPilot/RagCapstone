@@ -224,4 +224,34 @@ class ChunkingServiceTest {
     assertThat(chunks.get(0).startOffset()).isEqualTo(2);
     assertThat(chunks.get(0).endOffset()).isEqualTo(text.length() - 2);
   }
+
+  /** Counts every character handed to the tokenizer, so the test needs no clock. */
+  private static final class CountingTokenCounter extends TokenCounter {
+    long characters;
+
+    @Override
+    public int count(String text) {
+      characters += text.length();
+      return super.count(text);
+    }
+  }
+
+  @Test
+  void tokenizingWorkGrowsWithTheLengthOfTheDocumentNotItsSquare() {
+    // Per-chunk work is a constant number of chunk-sized probes; the old whole-document probes
+    // cost about 96 and 280 characters tokenized per character of these two texts.
+    assertTokenizingWork(prose(6_000), 40);
+    assertTokenizingWork("word ".repeat(120_000).trim(), 200);
+  }
+
+  private static void assertTokenizingWork(String text, long maxCharactersPerCharacter) {
+    CountingTokenCounter counting = new CountingTokenCounter();
+    ChunkingService service =
+        new ChunkingService(
+            TestProperties.chunkingDefaults(), TestProperties.ingestionDefaults(), counting);
+    List<DocumentChunk> chunks = service.chunk(plain(text));
+    assertThat(chunks).hasSizeGreaterThan(50);
+    assertThat(chunks.get(chunks.size() - 1).endOffset()).isEqualTo(text.length());
+    assertThat(counting.characters).isLessThan(text.length() * maxCharactersPerCharacter);
+  }
 }

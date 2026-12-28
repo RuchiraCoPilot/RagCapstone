@@ -61,6 +61,24 @@ class HiddenTextDetectorTest {
   }
 
   @Test
+  void pdfTextDrawnWithNeitherFillNorStrokeIsFoundInEveryInvisibleMode() throws IOException {
+    for (var mode :
+        java.util.List.of(
+            org.apache.pdfbox.pdmodel.graphics.state.RenderingMode.NEITHER,
+            org.apache.pdfbox.pdmodel.graphics.state.RenderingMode.NEITHER_CLIP)) {
+      assertFound(DocumentFixtures.pdfWithRenderingMode("Visible text.", HIDDEN, mode), PDF);
+    }
+    HiddenTextFindings stroked =
+        detector.detect(
+            DocumentFixtures.pdfWithRenderingMode(
+                "Visible text.",
+                "Outlined text.",
+                org.apache.pdfbox.pdmodel.graphics.state.RenderingMode.STROKE),
+            PDF);
+    assertThat(stroked.found()).isFalse();
+  }
+
+  @Test
   void visibleOnlyDocumentsOfEveryFormatHaveNoFindings() throws IOException {
     HiddenTextFindings pdf =
         detector.detect(DocumentFixtures.pdf("Visible one.", "Visible two."), PDF);
