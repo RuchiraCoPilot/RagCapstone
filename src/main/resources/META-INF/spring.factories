@@ -1,0 +1,3 @@
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+com.ragcapstone.config.MissingGeminiKeyFailureAnalyzer,\
+com.ragcapstone.config.MissingEnvironmentVariableFailureAnalyzer
