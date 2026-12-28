@@ -17,6 +17,12 @@ public class PgvectorStatusTool {
 
   private static final Logger LOG = LoggerFactory.getLogger(PgvectorStatusTool.class);
 
+  /** PostgreSQL SQLSTATE class 28: invalid authorization specification. */
+  private static final String SQLSTATE_INVALID_AUTHORIZATION = "28";
+
+  /** PostgreSQL SQLSTATE class 08: connection exception. */
+  private static final String SQLSTATE_CONNECTION_EXCEPTION = "08";
+
   private final JdbcTemplate jdbc;
 
   public PgvectorStatusTool(JdbcTemplate jdbc) {
@@ -62,10 +68,10 @@ public class PgvectorStatusTool {
     boolean timeout = false;
     for (Throwable t = failure; t != null; t = t.getCause()) {
       if (t instanceof SQLException sql && sql.getSQLState() != null) {
-        if (sql.getSQLState().startsWith("28")) {
+        if (sql.getSQLState().startsWith(SQLSTATE_INVALID_AUTHORIZATION)) {
           return "authentication failed";
         }
-        if (sql.getSQLState().startsWith("08")) {
+        if (sql.getSQLState().startsWith(SQLSTATE_CONNECTION_EXCEPTION)) {
           connection = true;
         }
       }
