@@ -1,0 +1,36 @@
+spring:
+  main:
+    web-application-type: none
+    banner-mode: "off"
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration
+      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration
+  flyway:
+    enabled: false
+  datasource:
+    username: ${MCP_DB_USERNAME}
+    password: ${MCP_DB_PASSWORD}
+    hikari:
+      connection-timeout: 3000
+      initialization-fail-timeout: -1   # start even when the database is down
+  ai:
+    chat:
+      client:
+        enabled: false
+    mcp:
+      server:
+        enabled: true
+        stdio: true
+        name: rag-debug
+logging:
+  threshold:
+    console: "OFF"
+  file:
+    name: logs/mcp.log
+  structured:
+    format:
+      file: ecs
