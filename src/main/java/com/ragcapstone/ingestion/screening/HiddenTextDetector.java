@@ -54,13 +54,19 @@ public class HiddenTextDetector {
     this.ooxml = new OoxmlHiddenTextReader(maxPartBytes);
   }
 
-  public HiddenTextFindings detect(byte[] content, String mediaType) throws IOException {
+  /**
+   * Finds hidden text, counting its characters as they are collected; passing {@code maxCharacters}
+   * stops the work with a {@link HiddenTextLimitExceededException}.
+   */
+  public HiddenTextFindings detect(byte[] content, String mediaType, long maxCharacters)
+      throws IOException {
+    HiddenTextBudget budget = new HiddenTextBudget(maxCharacters);
     List<String> hidden =
         switch (mediaType) {
-          case PDF -> detectPdf(content);
-          case DOCX -> ooxml.detect(content, true);
-          case PPTX -> ooxml.detect(content, false);
-          case HTML, XHTML -> detectHtml(content);
+          case PDF -> detectPdf(content, budget);
+          case DOCX -> ooxml.detect(content, true, budget);
+          case PPTX -> ooxml.detect(content, false, budget);
+          case HTML, XHTML -> detectHtml(content, budget);
           default -> List.of();
         };
     return hidden.isEmpty() ? HiddenTextFindings.NONE : new HiddenTextFindings(hidden);
@@ -68,16 +74,19 @@ public class HiddenTextDetector {
 
   // ---- HTML
 
-  private static List<String> detectHtml(byte[] content) throws IOException {
+  private static List<String> detectHtml(byte[] content, HiddenTextBudget budget)
+      throws IOException {
     Document doc = Jsoup.parse(new ByteArrayInputStream(content), null, "");
     List<String> hidden = new ArrayList<>();
     doc.traverse((node, depth) -> {
       if (node instanceof Comment comment && !comment.getData().isBlank()) {
+        budget.spend(comment.getData().strip().length());
         hidden.add(comment.getData().strip());
       }
     });
     for (Element element : doc.getAllElements()) {
       if (isHiddenElement(element) && !element.text().isBlank()) {
+        budget.spend(element.text().length());
         hidden.add(element.text());
       }
     }
@@ -91,9 +100,10 @@ public class HiddenTextDetector {
 
   // ---- PDF
 
-  private static List<String> detectPdf(byte[] content) throws IOException {
+  private static List<String> detectPdf(byte[] content, HiddenTextBudget budget)
+      throws IOException {
     try (PDDocument document = Loader.loadPDF(content)) {
-      HiddenPdfStripper stripper = new HiddenPdfStripper();
+      HiddenPdfStripper stripper = new HiddenPdfStripper(budget);
       stripper.getText(document);
       return stripper.hiddenByPage();
     }
@@ -103,9 +113,11 @@ public class HiddenTextDetector {
   private static final class HiddenPdfStripper extends PDFTextStripper {
 
     private final Map<Integer, StringBuilder> hidden = new TreeMap<>();
+    private final HiddenTextBudget budget;
 
-    HiddenPdfStripper() throws IOException {
+    HiddenPdfStripper(HiddenTextBudget budget) throws IOException {
       super();
+      this.budget = budget;
       // The stripper does not track fill colour by itself; add the operators that set it.
       addOperator(new SetNonStrokingColor(this));
       addOperator(new SetNonStrokingColorN(this));
@@ -118,6 +130,7 @@ public class HiddenTextDetector {
     @Override
     protected void processTextPosition(TextPosition text) {
       if (isHidden(text)) {
+        budget.spend(text.getUnicode().length());
         hidden
             .computeIfAbsent(getCurrentPageNo(), p -> new StringBuilder())
             .append(text.getUnicode());

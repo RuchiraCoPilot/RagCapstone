@@ -30,13 +30,13 @@ final class OoxmlHiddenTextReader {
     this.maxPartBytes = maxPartBytes;
   }
 
-  List<String> detect(byte[] content, boolean isDocx) throws IOException {
+  List<String> detect(byte[] content, boolean isDocx, HiddenTextBudget budget) throws IOException {
     List<String> hidden = new ArrayList<>();
     try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(content))) {
       for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
         if (isDocx ? isDocxPart(entry.getName()) : isPptxPart(entry.getName())) {
           byte[] part = readBounded(zip);
-          hidden.addAll(isDocx ? hiddenInWordPart(part) : hiddenInSlide(part));
+          hidden.addAll(isDocx ? hiddenInWordPart(part, budget) : hiddenInSlide(part, budget));
         }
       }
     }
@@ -106,8 +106,9 @@ final class OoxmlHiddenTextReader {
   // ---- DOCX
 
   /** Runs ({@code w:r}) whose properties vanish, are white, or are under one point. */
-  private static List<String> hiddenInWordPart(byte[] xml) throws IOException {
-    WordRuns runs = new WordRuns();
+  private static List<String> hiddenInWordPart(byte[] xml, HiddenTextBudget budget)
+      throws IOException {
+    WordRuns runs = new WordRuns(budget);
     walk(xml, runs);
     return runs.hidden;
   }
@@ -126,10 +127,15 @@ final class OoxmlHiddenTextReader {
   private static final class WordRuns implements Consumer<XMLStreamReader> {
 
     final List<String> hidden = new ArrayList<>();
+    private final HiddenTextBudget budget;
     private final StringBuilder text = new StringBuilder();
     private boolean inRun;
     private boolean runHidden;
     private boolean inText;
+
+    WordRuns(HiddenTextBudget budget) {
+      this.budget = budget;
+    }
 
     @Override
     public void accept(XMLStreamReader reader) {
@@ -162,6 +168,7 @@ final class OoxmlHiddenTextReader {
       if (name.equals("r")) {
         inRun = false;
         if (runHidden && !text.toString().isBlank()) {
+          budget.spend(text.length());
           hidden.add(text.toString());
         }
       }
@@ -171,8 +178,9 @@ final class OoxmlHiddenTextReader {
   // ---- PPTX
 
   /** A slide with {@code show="0"} is hidden whole; otherwise runs that are white or tiny. */
-  private static List<String> hiddenInSlide(byte[] xml) throws IOException {
-    SlideRuns slide = new SlideRuns();
+  private static List<String> hiddenInSlide(byte[] xml, HiddenTextBudget budget)
+      throws IOException {
+    SlideRuns slide = new SlideRuns(budget);
     walk(xml, slide);
     return slide.result();
   }
@@ -180,6 +188,7 @@ final class OoxmlHiddenTextReader {
   /** Collects hidden runs of one slide, and all its text in case the slide itself is hidden. */
   private static final class SlideRuns implements Consumer<XMLStreamReader> {
 
+    private final HiddenTextBudget budget;
     private final List<String> hiddenRuns = new ArrayList<>();
     private final StringBuilder slideText = new StringBuilder();
     private final StringBuilder runText = new StringBuilder();
@@ -188,18 +197,31 @@ final class OoxmlHiddenTextReader {
     private boolean runHidden;
     private boolean inText;
 
+    SlideRuns(HiddenTextBudget budget) {
+      this.budget = budget;
+    }
+
     @Override
     public void accept(XMLStreamReader reader) {
       switch (reader.getEventType()) {
         case XMLStreamConstants.START_ELEMENT -> start(reader);
         case XMLStreamConstants.CHARACTERS -> {
           if (inText) {
-            runText.append(reader.getText());
-            slideText.append(reader.getText()).append(' ');
+            collect(reader.getText());
           }
         }
         case XMLStreamConstants.END_ELEMENT -> end(reader.getLocalName());
         default -> {}
+      }
+    }
+
+    /** A hidden slide keeps all its text (counted as it builds up); a visible one, only runs. */
+    private void collect(String text) {
+      if (slideHidden) {
+        budget.spend(text.length());
+        slideText.append(text).append(' ');
+      } else {
+        runText.append(text);
       }
     }
 
@@ -225,6 +247,7 @@ final class OoxmlHiddenTextReader {
       if (name.equals("r")) {
         inRun = false;
         if (runHidden && !runText.toString().isBlank()) {
+          budget.spend(runText.length());
           hiddenRuns.add(runText.toString());
         }
       }

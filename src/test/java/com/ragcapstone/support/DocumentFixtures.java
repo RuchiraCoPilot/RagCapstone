@@ -264,6 +264,20 @@ public final class DocumentFixtures {
     }
   }
 
+  /** A real PPTX of {@code slides} hidden slides, each holding {@code characters} letters. */
+  public static byte[] pptxWithManyHiddenSlides(int slides, int characters) {
+    try (XMLSlideShow show = new XMLSlideShow()) {
+      for (int i = 0; i < slides; i++) {
+        XSLFSlide slide = show.createSlide();
+        addTextBox(slide, "h".repeat(characters));
+        slide.getXmlObject().setShow(false);
+      }
+      return save(show);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
   public static byte[] pptxWithHiddenText(String visible, String hidden, HiddenKind kind) {
     try (XMLSlideShow show = new XMLSlideShow()) {
       XSLFSlide slide = show.createSlide();
@@ -366,6 +380,30 @@ public final class DocumentFixtures {
   /** A zip holding one part of repeated {@code a} and a DOCX-like content-types file. */
   public static byte[] zipWithPart(String partName, int bytes) {
     return zipWithXml(partName, "a".repeat(bytes));
+  }
+
+  /** A zip of {@code ppt/slides/slideN.xml} parts, one per entry of {@code slideXmls}, in order. */
+  public static byte[] pptxLikeZip(java.util.List<String> slideXmls) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    try (ZipOutputStream zip = new ZipOutputStream(out)) {
+      for (int i = 0; i < slideXmls.size(); i++) {
+        zip.putNextEntry(new ZipEntry("ppt/slides/slide" + (i + 1) + ".xml"));
+        zip.write(slideXmls.get(i).getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return out.toByteArray();
+  }
+
+  /** XML of a slide marked {@code show="0"} holding one run of {@code characters} letters. */
+  public static String hiddenSlideXml(int characters) {
+    return "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\""
+        + " xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" show=\"0\">"
+        + "<a:r><a:t>"
+        + "h".repeat(characters)
+        + "</a:t></a:r></p:sld>";
   }
 
   public static byte[] zipWithXml(String partName, String content) {

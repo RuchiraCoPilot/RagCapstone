@@ -284,7 +284,7 @@ class DocumentLoaderServiceTest {
     HiddenTextDetector neverReturns =
         new HiddenTextDetector() {
           @Override
-          public HiddenTextFindings detect(byte[] content, String mediaType) {
+          public HiddenTextFindings detect(byte[] content, String mediaType, long limit) {
             try {
               Thread.sleep(Duration.ofMinutes(5));
             } catch (InterruptedException e) {
@@ -307,18 +307,13 @@ class DocumentLoaderServiceTest {
 
   @Test
   void hiddenTextOverTheCharacterLimitIsTooLarge() {
-    HiddenTextDetector lots =
-        new HiddenTextDetector() {
-          @Override
-          public HiddenTextFindings detect(byte[] content, String mediaType) {
-            return new HiddenTextFindings(java.util.List.of("h".repeat(40), "h".repeat(40)));
-          }
-        };
+    // Many small hidden slides, none near the part-size cap, whose total passes the limit.
+    byte[] pptx = DocumentFixtures.pptxWithManyHiddenSlides(100, 100);
     withLoaderUsing(
-        lots,
-        "rag.ingestion.max-extracted-characters=50",
+        new HiddenTextDetector(),
+        "rag.ingestion.max-extracted-characters=500",
         loader ->
-            assertThatThrownBy(() -> loader.load(source("a.docx", DocumentFixtures.docx("hi"))))
+            assertThatThrownBy(() -> loader.load(source("a.pptx", pptx)))
                 .isInstanceOf(DocumentTooLargeException.class));
   }
 }

@@ -4,6 +4,7 @@ import com.ragcapstone.config.IngestionProperties;
 import com.ragcapstone.ingestion.DocumentSource;
 import com.ragcapstone.ingestion.screening.HiddenTextDetector;
 import com.ragcapstone.ingestion.screening.HiddenTextFindings;
+import com.ragcapstone.ingestion.screening.HiddenTextLimitExceededException;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -125,7 +126,8 @@ public class DocumentLoaderService {
   private static DocumentLoadException mapFailure(
       Throwable failure, String sha256, String mediaType) {
     for (Throwable t = failure; t != null; t = t.getCause()) {
-      if (t instanceof TextLimitExceededException) {
+      if (t instanceof TextLimitExceededException
+          || t instanceof HiddenTextLimitExceededException) {
         return new DocumentTooLargeException(sha256, mediaType);
       }
     }
@@ -134,14 +136,12 @@ public class DocumentLoaderService {
 
   /**
    * Runs on the bounded parse pool under the same timeout as the parse: hidden-text inspection
-   * first (a detector failure is an unreadable document), then the Tika parse.
+   * first (a detector failure is an unreadable document; its text counts against the character
+   * limit while it is collected), then the Tika parse.
    */
   private Parsed inspectAndParse(byte[] bytes, String mediaType) throws Exception {
-    HiddenTextFindings hidden = hiddenTextDetector.detect(bytes, mediaType);
-    long hiddenCharacters = hidden.hiddenTexts().stream().mapToLong(String::length).sum();
-    if (hiddenCharacters > properties.maxExtractedCharacters()) {
-      throw new TextLimitExceededException();
-    }
+    HiddenTextFindings hidden =
+        hiddenTextDetector.detect(bytes, mediaType, properties.maxExtractedCharacters());
     Parsed parsed = parse(bytes);
     return new Parsed(parsed.pages(), parsed.metadata(), hidden);
   }
