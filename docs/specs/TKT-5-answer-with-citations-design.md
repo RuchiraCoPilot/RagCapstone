@@ -224,7 +224,7 @@ All under `src/main/java/com/ragcapstone/` unless noted; tests mirror it under `
   - `/api/query` uses its own `RateLimiter` instances (limit `rag.query.rate-limit-per-minute`, the same bounded map size), so ingest and query counters never mix.
 
   The plan picks whether the filter is renamed (e.g. `ApiKeyAuthFilter`).
-- **`error/` additions** — `QueryRejectedError` → 422 `QUERY_REJECTED`; `SecretInQuestionError` → 422 `SECRET_IN_QUESTION`; `GenerationTimeoutError` (a subclass of `ExternalServiceError`) → 504 `GENERATION_TIMEOUT`; `ExternalServiceError` with code `GENERATION_SERVICE_ERROR` → 502. Advice mappings for each, plus `HttpMessageNotReadableException` on `/api/query` → 400 `VALIDATION_ERROR` (already TKT-1's mapping for malformed JSON).
+- **`error/` additions** — `QueryRejectedError` → 422 `QUERY_REJECTED`; `SecretInQuestionError` → 422 `SECRET_IN_QUESTION`; `GenerationTimeoutError` (a subclass of `ExternalServiceError`) → 504 `GENERATION_TIMEOUT`; `ExternalServiceError` with code `GENERATION_SERVICE_ERROR` → 502. Advice mappings for each. An unreadable body (malformed JSON, an unknown field, a `question` that isn't a string) keeps TKT-1's mapping, 400 `MALFORMED_REQUEST`. `QueryRequest.question` has a small strict string deserializer, so a number is rejected instead of being coerced to text.
 - **`application.yml`** additions (the exact Spring AI keys are confirmed by the plan against 1.1.x):
   ```yaml
   spring:
@@ -320,7 +320,8 @@ record RetrievedChunk(
 
   | Status | Code | When | Message |
   |---|---|---|---|
-  | 400 | `VALIDATION_ERROR` | `question` missing, blank, not a string, over 256 tokens; unknown field; malformed JSON | names the field and issue |
+  | 400 | `VALIDATION_ERROR` | `question` missing, null, blank, or over 256 tokens | names the field and issue |
+  | 400 | `MALFORMED_REQUEST` | malformed JSON; unknown field; `question` not a string (TKT-1's existing mapping) | TKT-1's |
   | 401 | `AUTHENTICATION_REQUIRED` | `X-API-Key` missing or wrong (same message for both) | TKT-3's |
   | 415 | `UNSUPPORTED_MEDIA_TYPE` | body isn't `application/json` (API-13) | |
   | 422 | `QUERY_REJECTED` | question matches the injection signature library | "The question contains text that looks like instructions to the system." |
@@ -392,7 +393,7 @@ JUnit 5. A `@TestConfiguration` supplies a **scripted fake `ChatModel`**: queued
   - (a) retrieval returns nothing → the exact sentence, `sources: []`, and the fake model was never called;
   - (b) the model replies with the sentence → the same response;
   - (c) the model replies with an answer and no marker, or only invalid numbers → the same response.
-- **AC5** — `""`, `"   "`, a missing `question`, `null`, a number, and a 257-token question → 400 `VALIDATION_ERROR`. An unknown field → 400.
+- **AC5** — `""`, `"   "`, a missing `question`, `null` and a 257-token question → 400 `VALIDATION_ERROR`. A number for `question`, an unknown field and malformed JSON → 400 `MALFORMED_REQUEST`.
 - **AC6**:
   - the model always fails → 502 `GENERATION_SERVICE_ERROR`;
   - it fails twice then succeeds → 200, with the retries logged at WARN;
@@ -434,3 +435,7 @@ JUnit 5. A `@TestConfiguration` supplies a **scripted fake `ChatModel`**: queued
 - Caching answers or retrieval results (RAG-19 doesn't apply).
 - RAGAS and Claude-judge evaluation (TKT-7, TKT-8), and metrics and tracing (TKT-9).
 - Any change to SampleRepoAIDLC_FE.
+
+## Amendments
+
+- 2026-12-28 — Components (error/ additions), Interfaces (error table), Testing (AC5): unreadable request bodies keep TKT-1's 400 `MALFORMED_REQUEST`; `VALIDATION_ERROR` is for a missing, null, blank or over-long `question` (planning)
