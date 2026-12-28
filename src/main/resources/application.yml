@@ -1,0 +1,56 @@
+spring:
+  application:
+    name: ragcapstone
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  ai:
+    mcp:
+      server:
+        enabled: false          # switched on by the mcp profile only
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY:}
+        chat:
+          options:
+            model: gemini-2.5-flash
+            temperature: 0.1
+        embedding:
+          api-key: ${GEMINI_API_KEY:}
+          text:
+            options:
+              model: gemini-embedding-001
+              dimensions: 768
+server:
+  address: 127.0.0.1
+  server-header: ""
+  error:
+    include-stacktrace: never
+    whitelabel:
+      enabled: false
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+---
+spring:
+  config:
+    activate:
+      on-profile: "!mcp"
+logging:
+  structured:
+    format:
+      console: ecs
