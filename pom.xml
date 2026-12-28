@@ -26,6 +26,12 @@
     <mcp-sdk.version>0.18.3</mcp-sdk.version>
     <spotless.version>3.12.0</spotless.version>
     <google-java-format.version>2.0.0</google-java-format.version>
+    <tika.version>3.3.1</tika.version>
+    <jtokkit.version>1.1.0</jtokkit.version>
+    <jsoup.version>1.24.1</jsoup.version>
+    <pdfbox.version>3.0.7</pdfbox.version>
+    <poi.version>5.5.1</poi.version>
+    <bouncycastle.version>1.87</bouncycastle.version>
   </properties>
 
   <dependencyManagement>
@@ -37,6 +43,18 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <dependency>
+        <groupId>org.apache.tika</groupId>
+        <artifactId>tika-bom</artifactId>
+        <version>${tika.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <!-- Tika brings Bouncy Castle 1.84 for encrypted PDFs; it has advisories fixed in 1.85 -->
+      <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>${bouncycastle.version}</version></dependency>
+      <dependency><groupId>org.bouncycastle</groupId><artifactId>bcpkix-jdk18on</artifactId><version>${bouncycastle.version}</version></dependency>
+      <dependency><groupId>org.bouncycastle</groupId><artifactId>bcutil-jdk18on</artifactId><version>${bouncycastle.version}</version></dependency>
+      <dependency><groupId>org.bouncycastle</groupId><artifactId>bcjmail-jdk18on</artifactId><version>${bouncycastle.version}</version></dependency>
     </dependencies>
   </dependencyManagement>
 
@@ -58,6 +76,26 @@
     <!-- Imported directly by the end-to-end MCP test only. Already a compile dependency of
          spring-ai-mcp; declared here (default scope, so it is not downgraded) because the test imports it (OSS-11). -->
     <dependency><groupId>io.modelcontextprotocol.sdk</groupId><artifactId>mcp</artifactId><version>${mcp-sdk.version}</version></dependency>
+
+    <!-- Document ingestion (TKT-2). Versions come from the Tika BOM or properties. -->
+    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-core</artifactId></dependency>
+    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-parser-pdf-module</artifactId>
+      <!-- spring-jcl already provides the commons-logging API; the real jar makes it print to stdout, which MCP owns -->
+      <exclusions><exclusion><groupId>commons-logging</groupId><artifactId>commons-logging</artifactId></exclusion></exclusions></dependency>
+    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-parser-microsoft-module</artifactId>
+      <!-- spring-jcl already provides the commons-logging API; the real jar makes it print to stdout, which MCP owns -->
+      <exclusions><exclusion><groupId>commons-logging</groupId><artifactId>commons-logging</artifactId></exclusion></exclusions></dependency>
+    <dependency><groupId>org.apache.tika</groupId><artifactId>tika-parser-html-module</artifactId></dependency>
+    <dependency><groupId>com.knuddels</groupId><artifactId>jtokkit</artifactId><version>${jtokkit.version}</version></dependency>
+    <dependency><groupId>org.jsoup</groupId><artifactId>jsoup</artifactId><version>${jsoup.version}</version></dependency>
+    <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>${pdfbox.version}</version>
+      <!-- spring-jcl already provides the commons-logging API; the real jar makes it print to stdout, which MCP owns -->
+      <exclusions><exclusion><groupId>commons-logging</groupId><artifactId>commons-logging</artifactId></exclusion></exclusions></dependency>
+    <dependency><groupId>org.yaml</groupId><artifactId>snakeyaml</artifactId></dependency>
+    <!-- Only the tests import POI (to generate DOCX and PPTX fixtures). Declared in default scope because
+         Tika already brings it at compile scope and a test scope here would downgrade it (SPRING-11, OSS-11). -->
+    <dependency><groupId>org.apache.poi</groupId><artifactId>poi-ooxml</artifactId><version>${poi.version}</version></dependency>
+    <dependency><groupId>org.apache.poi</groupId><artifactId>poi-ooxml-full</artifactId><version>${poi.version}</version></dependency>
 
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.testcontainers</groupId><artifactId>testcontainers</artifactId><scope>test</scope></dependency>

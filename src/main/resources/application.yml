@@ -45,6 +45,21 @@ management:
     health:
       show-details: never
       show-components: never
+rag:
+  chunking:
+    chunk-size-tokens: 512
+    overlap-tokens: 50
+  ingestion:
+    max-extracted-characters: 2000000
+    parse-timeout: 60s
+    access:
+      tenant-id: local
+      sensitivity-label: internal
+      allowed-roles:
+        - reader
+  screening:
+    boundary-window-tokens: 50
+    density-threshold: 0.05
 ---
 spring:
   config:
