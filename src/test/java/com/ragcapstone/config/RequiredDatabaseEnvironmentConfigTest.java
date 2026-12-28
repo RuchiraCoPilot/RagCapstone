@@ -51,6 +51,19 @@ class RequiredDatabaseEnvironmentConfigTest {
   }
 
   @Test
+  void mcpProfileNamesTheMcpUsernameVariable() {
+    MockPropertySource source =
+        complete().withProperty("spring.datasource.username", "${MCP_DB_USERNAME}");
+    StandardEnvironment env = new StandardEnvironment();
+    env.getPropertySources().addFirst(source);
+    BeanFactoryPostProcessor check =
+        RequiredDatabaseEnvironmentConfig.requiredMcpDatabaseEnvironment(env);
+    assertThatThrownBy(() -> check.postProcessBeanFactory(new DefaultListableBeanFactory()))
+        .isInstanceOf(MissingEnvironmentVariableException.class)
+        .hasMessage("MCP_DB_USERNAME environment variable is not set.");
+  }
+
+  @Test
   void analyzerNamesTheVariableAndNeverAValue() {
     FailureAnalysis analysis =
         new MissingEnvironmentVariableFailureAnalyzer()
