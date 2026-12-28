@@ -27,7 +27,9 @@ Every task's requirements include these. Values are copied from the ticket, the 
 - Out of scope (do not add): embedding, storage, a chunk table, `POST /api/ingest` or any HTTP endpoint, OCR, semantic chunking, quarantine, ingestion audit records, page numbers for DOCX/PPTX/HTML, NER-based PII detection, any change to SampleRepoAIDLC_FE.
 - Code style from `architecture-conventions`: one concept per file, functions about 30 lines or less, at most 3 method parameters (Spring constructors take their collaborators), no dead code, no empty catch blocks. `./mvnw verify` and `./mvnw spotless:check` must pass before a PR (SPRING-12, SPRING-13).
 
-Prerequisite: TKT-1 (project foundation) is merged on `main`. Task 1 checks it and stops if it is not. Machine needs JDK 21 and no Docker for this ticket (no test touches the database).
+- TKT-1's `pom.xml` excludes `commons-logging` from the Spring AI starters (spring-jcl already provides the API; the real jar prints to stdout, which the `mcp` profile's stdio protocol owns). PDFBox and the Tika Microsoft module depend on it, so every new dependency that brings it in carries the same exclusion (Task 1).
+
+Prerequisite: TKT-1 (project foundation) is merged on `main` (squash commit `728ee65`: Spring Boot 3.5.16, Spring AI 1.1.8, Spotless with google-java-format 2.0.0, `config/`, `error/`, `web/`, `mcp/` packages) and this ticket's branch contains it (the base merge of `main` made in the `/plan --revise` round of 2026-12-28). Task 1 still checks it and stops if it is not there. Machine needs JDK 21 and no Docker for this ticket's own tests (none touches the database); TKT-1's Testcontainers tests need a container runtime.
 
 ## Review Focus
 
@@ -109,7 +111,7 @@ test support: support/{TestProperties,DocumentFixtures,IngestionTestContext}.jav
 - [ ] **Step 1: Check the prerequisite**
 
 Run: `ls pom.xml src/main/java/com/ragcapstone/Application.java src/main/resources/application.yml` and `grep -E "<java.version>|spring-boot-starter-parent" -A1 pom.xml`.
-Expected: all three files exist, `java.version` is `21`, the parent is Spring Boot `3.5.x`. If a file is missing, STOP and report: TKT-1 is not merged yet; TKT-2 cannot be built (record the stop in `interactions`, change nothing).
+Expected: all three files exist, `java.version` is `21`, the parent is Spring Boot `3.5.x` (3.5.16 on the merged TKT-1). If a file is missing, STOP and report: TKT-1 is not merged yet; TKT-2 cannot be built (record the stop in `interactions`, change nothing).
 
 - [ ] **Step 2: Write the failing tests**
 
@@ -124,10 +126,11 @@ Expected: all three files exist, `java.version` is `21`, the parent is Spring Bo
 @Test void invalidValuesFailStartup()
   // chunk-size-tokens=0; max-extracted-characters=0; parse-timeout=0s; access.allowed-roles empty;
   // access.tenant-id blank; density-threshold=1.5; boundary-window-tokens=0  -> each fails, one assertion per case
-@Test void applicationYmlCarriesTheDocumentedDefaults()   // IngestionYmlTest, reads the real file:
-  // rag.chunking.chunk-size-tokens "512", overlap-tokens "50", max-extracted-characters "2000000",
-  // parse-timeout "60s", access.tenant-id "local", sensitivity-label "internal", allowed-roles[0] "reader",
-  // screening.boundary-window-tokens "50", density-threshold "0.05"
+@Test void applicationYmlCarriesTheDocumentedDefaults()   // IngestionYmlTest, reads the real file the way TKT-1's ApplicationYmlTest does
+  // (first document of the YamlPropertySourceLoader result; values come back typed, as in TKT-1's isEqualTo(768) / isEqualTo(0.1)):
+  // rag.chunking.chunk-size-tokens Integer 512, overlap-tokens Integer 50, rag.ingestion.max-extracted-characters Integer 2000000,
+  // parse-timeout String "60s", access.tenant-id "local", access.sensitivity-label "internal", access.allowed-roles[0] "reader",
+  // rag.screening.boundary-window-tokens Integer 50, density-threshold Double 0.05
 ```
 
 - [ ] **Step 3: Run the tests to verify they fail**
@@ -137,20 +140,20 @@ Expected: FAIL (compilation error: the properties classes do not exist).
 
 - [ ] **Step 4: Change `pom.xml`**
 
-Add properties `tika.version` 3.3.1, `jtokkit.version` 1.1.0, `jsoup.version` 1.24.1, `pdfbox.version` 3.0.7, `poi.version` 5.5.1, `bouncycastle.version` 1.87.
+Follow the merged file's style (one-line `<dependency>` elements, a comment where a choice is not obvious). Add to the existing `<properties>` block: `tika.version` 3.3.1, `jtokkit.version` 1.1.0, `jsoup.version` 1.24.1, `pdfbox.version` 3.0.7, `poi.version` 5.5.1, `bouncycastle.version` 1.87.
 
 In `dependencyManagement`, after the Spring AI BOM, add an `import` of `org.apache.tika:tika-bom:${tika.version}` (type `pom`), and four plain entries pinning `org.bouncycastle:bcprov-jdk18on`, `bcpkix-jdk18on`, `bcutil-jdk18on`, `bcjmail-jdk18on` to `${bouncycastle.version}` (a comment says why: Tika's 1.84 has advisories fixed in 1.85).
 
-In `dependencies` add, with no version where a BOM supplies it: `tika-core`, `tika-parser-pdf-module`, `tika-parser-microsoft-module`, `tika-parser-html-module`; `com.knuddels:jtokkit:${jtokkit.version}`; `org.jsoup:jsoup:${jsoup.version}`; `org.apache.pdfbox:pdfbox:${pdfbox.version}`; `org.yaml:snakeyaml` (Boot-managed version). Also `org.apache.poi:poi-ooxml` and `poi-ooxml-full` at `${poi.version}`, with a comment: only the tests import them (to generate DOCX/PPTX fixtures); declared in default scope because Tika already brings them at compile scope and a test scope here would downgrade them (SPRING-11, OSS-11). Do not add an exclusion for `juniversalchardet` (approved exception, see the Dependency check).
+In `dependencies` add (after the Spring AI starters and the `mcp` SDK entry, before the test-scope entries), with no version where a BOM supplies it: `tika-core`, `tika-parser-pdf-module`, `tika-parser-microsoft-module`, `tika-parser-html-module`; `com.knuddels:jtokkit:${jtokkit.version}`; `org.jsoup:jsoup:${jsoup.version}`; `org.apache.pdfbox:pdfbox:${pdfbox.version}`; `org.yaml:snakeyaml` (Boot-managed version). Also `org.apache.poi:poi-ooxml` and `poi-ooxml-full` at `${poi.version}`, with a comment: only the tests import them (to generate DOCX/PPTX fixtures); declared in default scope because Tika already brings them at compile scope and a test scope here would downgrade them (SPRING-11, OSS-11). Do not add an exclusion for `juniversalchardet` (approved exception, see the Dependency check). Add a `commons-logging:commons-logging` exclusion, with a comment copying TKT-1's reason (the Global Constraints bullet), inside `tika-parser-pdf-module`, `tika-parser-microsoft-module` and `pdfbox`, the three that bring it (checked in their 3.3.1 / 3.0.7 poms).
 
 - [ ] **Step 5: Implement the config classes and `application.yml`**
 
-Add the `rag:` block from the design (keys in Global Constraints) to the first document of `application.yml`, below the existing keys. Write the three records and `IngestionConfig` per Interfaces. Write `TestProperties` per Interfaces.
+Add the `rag:` block from the design (keys in Global Constraints) to the first document of `application.yml`: after the last top-level key there (`management:`), before the `---` that starts the `!mcp` profile document. Write the three records and `IngestionConfig` per Interfaces. Write `TestProperties` per Interfaces.
 
 - [ ] **Step 6: Run tests, then the whole build**
 
 Run: `./mvnw -B test -Dtest='IngestionPropertiesTest,IngestionYmlTest'` — Expected: PASS (4 tests).
-Run: `./mvnw -B spotless:apply compile` — Expected: `BUILD SUCCESS` (first run downloads the new dependencies). Run `./mvnw -B dependency:tree -Dincludes=org.bouncycastle` — Expected: only `1.87` versions listed.
+Run: `./mvnw -B spotless:apply compile` — Expected: `BUILD SUCCESS` (first run downloads the new dependencies). Run `./mvnw -B dependency:tree -Dincludes=org.bouncycastle` — Expected: only `1.87` versions listed. Run `./mvnw -B dependency:tree -Dincludes=commons-logging` — Expected: no `commons-logging:commons-logging` entry (if one is listed, add the same exclusion to the dependency that brings it).
 
 - [ ] **Step 7: Commit**
 
@@ -612,7 +615,7 @@ git commit -m "feat(ingestion): add batch document processing service and result
 
 - [ ] **Step 1: Add the "Ingestion" section to `README.md`**
 
-Short section: the supported types (PDF, DOCX, PPTX, HTML) and that the type is detected from content; the settings (`rag.chunking.*`, `rag.ingestion.*`, `rag.screening.*`) with their defaults and that they live in `application.yml`; that the result is in memory (`DocumentProcessingService.process`) and nothing is stored or exposed over HTTP until TKT-3; that offsets point into the cleaned, redacted text; that personal data and secrets are replaced by `[REDACTED:<TYPE>]` before chunking; that flagged documents and chunks are only marked here and must be quarantined once storage exists (TKT-3); and how to run the tests (`./mvnw verify`).
+Insert it as `## Ingestion`, between TKT-1's "Project MCP server for Claude Code" and "Tests" sections, and add one sentence to the end of the "Configuration" section pointing to it for the `rag.*` settings. Short section: the supported types (PDF, DOCX, PPTX, HTML) and that the type is detected from content; the settings (`rag.chunking.*`, `rag.ingestion.*`, `rag.screening.*`) with their defaults and that they live in `application.yml`; that the result is in memory (`DocumentProcessingService.process`) and nothing is stored or exposed over HTTP until TKT-3; that offsets point into the cleaned, redacted text; that personal data and secrets are replaced by `[REDACTED:<TYPE>]` before chunking; that flagged documents and chunks are only marked here and must be quarantined once storage exists (TKT-3); and how to run the tests (`./mvnw verify`).
 
 - [ ] **Step 2: Write `THIRD_PARTY_NOTICES.md`**
 

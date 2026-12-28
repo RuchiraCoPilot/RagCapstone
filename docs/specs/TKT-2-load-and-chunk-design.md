@@ -39,7 +39,7 @@ RagCapstone is a training capstone, built to production standards and run locall
 
 The ticket fixes the stack (Java 21, Maven, Spring Boot 3, Spring AI, Apache Tika), keeps chunk size and overlap in `application.yml`, never logs document or chunk content, and excludes embedding, storage, HTTP endpoints, images inside documents and semantic chunking. It assumes local, single-user use with non-confidential sample documents.
 
-**Dependency.** TKT-2 builds on TKT-1 (project foundation). TKT-1's design is drafted (`docs/specs/TKT-1-project-foundation-design.md` on its own branch) but not yet pushed for review or built, and RagCapstone's snapshot here holds only a README. This design assumes TKT-1 as drafted: Java 21, Spring Boot 3.5.x, Spring AI 1.1.x, base package `com.ragcapstone`, `config/`, `error/` and `web/` packages, Spotless, Testcontainers, structured JSON logs. If TKT-1 changes any of these, this design needs a revision. `/develop` for TKT-2 should only start once TKT-1 is merged.
+**Dependency.** TKT-2 builds on TKT-1 (project foundation), now merged on `main` (`728ee65`) and merged into this branch. It uses TKT-1 as built: Java 21, Spring Boot 3.5.16, Spring AI 1.1.8, base package `com.ragcapstone`, `config/`, `error/`, `web/` and `mcp/` packages, Spotless, Testcontainers, structured JSON logs.
 
 The org's RAG, prompt-injection and sensitive-data security conventions apply wherever documents are chunked. By the human's decision, this ticket **detects and flags**; quarantine (RAG-13) and ingestion audit records (RAG-05) need storage and come with TKT-3.
 
@@ -227,3 +227,7 @@ JUnit 5. Fixture files are generated in the tests (PDFBox, POI, plain HTML) with
 - Page or slide numbers for DOCX, PPTX and HTML.
 - NER-based personal-data detection and passport/national-ID formats.
 - Any change to SampleRepoAIDLC_FE.
+
+## Amendments
+
+- 2026-12-28 — Context, Dependency paragraph: TKT-1 is now merged and built (`728ee65`); the paragraph states the real versions and packages instead of the drafted ones (base_merge)
