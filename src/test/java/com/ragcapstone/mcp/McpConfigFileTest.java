@@ -30,9 +30,11 @@ class McpConfigFileTest {
     List<String> keys = new ArrayList<>();
     env.fieldNames().forEachRemaining(keys::add);
     assertThat(keys)
-        .containsExactlyInAnyOrder("DB_URL", "MCP_DB_USERNAME", "MCP_DB_PASSWORD", "RAG_API_KEY");
+        .containsExactlyInAnyOrder(
+            "DB_URL", "MCP_DB_USERNAME", "MCP_DB_PASSWORD", "RAG_API_KEY", "GEMINI_API_KEY");
     env.forEach(v -> assertThat(v.asText()).matches("^\\$\\{[A-Z_]+(:-)?\\}$"));
     assertThat(env.get("RAG_API_KEY").asText()).isEqualTo("${RAG_API_KEY:-}");
+    assertThat(env.get("GEMINI_API_KEY").asText()).isEqualTo("${GEMINI_API_KEY:-}");
     assertThat(env.get("DB_URL").asText()).isEqualTo("${DB_URL}");
   }
 }

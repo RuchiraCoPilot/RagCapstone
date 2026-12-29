@@ -1,7 +1,9 @@
 package com.ragcapstone.support;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.Embedding;
@@ -15,6 +17,8 @@ public class FakeEmbeddingModel implements EmbeddingModel {
   public static final int DIMENSIONS = 768;
 
   private final List<Integer> batchSizes = new ArrayList<>();
+  private final Map<String, float[]> mapped = new HashMap<>();
+  private final List<String> receivedTexts = new ArrayList<>();
   private int calls;
   private int failOnCall = -1;
   private boolean failAlways;
@@ -32,15 +36,22 @@ public class FakeEmbeddingModel implements EmbeddingModel {
     List<Embedding> embeddings = new ArrayList<>();
     List<String> texts = request.getInstructions();
     for (int i = 0; i < texts.size(); i++) {
-      embeddings.add(new Embedding(vectorFor(texts.get(i)), i));
+      receivedTexts.add(texts.get(i));
+      embeddings.add(new Embedding(vectorOf(texts.get(i)), i));
     }
     hook.run();
     return new EmbeddingResponse(embeddings);
   }
 
   @Override
-  public float[] embed(Document document) {
-    return vectorFor(document.getText());
+  public synchronized float[] embed(Document document) {
+    receivedTexts.add(document.getText());
+    return vectorOf(document.getText());
+  }
+
+  private float[] vectorOf(String text) {
+    float[] vector = mapped.get(text);
+    return vector != null ? vector.clone() : vectorFor(text);
   }
 
   @Override
@@ -55,6 +66,17 @@ public class FakeEmbeddingModel implements EmbeddingModel {
       vector[i] = ((seed * 31 + i * 17) % 1000) / 1000f + 0.001f;
     }
     return vector;
+  }
+
+  /** That exact text returns {@code vector} instead of the hash-derived one. */
+  public synchronized FakeEmbeddingModel mapText(String text, float[] vector) {
+    mapped.put(text, vector.clone());
+    return this;
+  }
+
+  /** Every text embedded so far, in order. */
+  public synchronized List<String> receivedTexts() {
+    return List.copyOf(receivedTexts);
   }
 
   public synchronized int calls() {
@@ -84,6 +106,8 @@ public class FakeEmbeddingModel implements EmbeddingModel {
   public synchronized void reset() {
     calls = 0;
     batchSizes.clear();
+    mapped.clear();
+    receivedTexts.clear();
     failOnCall = -1;
     failAlways = false;
     failure = null;

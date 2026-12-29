@@ -24,11 +24,7 @@ import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
  */
 @Configuration(proxyBeanMethods = false)
 @Profile("!mcp")
-@EnableConfigurationProperties({
-  IngestProperties.class,
-  EmbeddingProperties.class,
-  RetentionProperties.class
-})
+@EnableConfigurationProperties({IngestProperties.class, RetentionProperties.class})
 public class IngestConfig {
 
   @Bean

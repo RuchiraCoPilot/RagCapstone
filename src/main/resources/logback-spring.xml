@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+  <!-- SPRING-07: structured (ECS JSON) logs. The MCP server logs to a file only: stdout is its protocol channel. -->
+  <springProfile name="!mcp">
+    <include resource="org/springframework/boot/logging/logback/structured-console-appender.xml"/>
+    <root level="INFO">
+      <appender-ref ref="CONSOLE"/>
+    </root>
+  </springProfile>
+  <springProfile name="mcp">
+    <include resource="org/springframework/boot/logging/logback/structured-file-appender.xml"/>
+    <root level="INFO">
+      <appender-ref ref="FILE"/>
+    </root>
+  </springProfile>
+
+  <!-- One JSON line per retrieval call: hashes, IDs, scores, no text. Kept 90 days (DATA-03). -->
+  <appender name="RETRIEVAL_AUDIT" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>logs/retrieval-audit.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+      <fileNamePattern>logs/retrieval-audit.%d{yyyy-MM-dd}.log</fileNamePattern>
+      <maxHistory>90</maxHistory>
+      <totalSizeCap>500MB</totalSizeCap>
+    </rollingPolicy>
+    <encoder>
+      <pattern>%msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <!-- Not additive: the audit line must never reach the console (the MCP server's stdout). -->
+  <logger name="ragcapstone.retrieval-audit" level="INFO" additivity="false">
+    <appender-ref ref="RETRIEVAL_AUDIT"/>
+  </logger>
+</configuration>

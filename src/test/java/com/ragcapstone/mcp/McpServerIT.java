@@ -25,7 +25,7 @@ class McpServerIT {
   private static final ObjectMapper JSON = new ObjectMapper();
 
   @Test
-  void listsExactlyTheFourToolsAndCallsThem() throws Exception {
+  void listsExactlyTheFiveToolsAndCallsThem() throws Exception {
     assertThat(Files.exists(Path.of("target", "ragcapstone.jar")))
         .as("target/ragcapstone.jar must exist: run through './mvnw verify'")
         .isTrue();
@@ -58,7 +58,11 @@ class McpServerIT {
       List<String> names = client.listTools().tools().stream().map(McpSchema.Tool::name).toList();
       assertThat(names)
           .containsExactlyInAnyOrder(
-              "check_pgvector", "get_embedding_model_info", "inspect_chunks", "run_ingestion_test");
+              "check_pgvector",
+              "get_embedding_model_info",
+              "inspect_chunks",
+              "run_ingestion_test",
+              "query_vectors");
 
       JsonNode status =
           text(client.callTool(new McpSchema.CallToolRequest("check_pgvector", Map.of())));
@@ -82,6 +86,15 @@ class McpServerIT {
           text(client.callTool(new McpSchema.CallToolRequest("run_ingestion_test", Map.of())));
       assertThat(smoke.get("passed").asBoolean()).isFalse();
       assertThat(smoke.get("error").asText()).isEqualTo("RAG_API_KEY is not set");
+
+      JsonNode query =
+          text(
+              client.callTool(
+                  new McpSchema.CallToolRequest("query_vectors", Map.of("text", "hello"))));
+      assertThat(query.get("error").get("code").asText()).isEqualTo("EMBEDDING_NOT_CONFIGURED");
+      assertThat(query.get("error").get("message").asText())
+          .isEqualTo("GEMINI_API_KEY is not set for the MCP server.");
+      assertThat(query.get("results")).isEmpty();
     } finally {
       client.closeGracefully();
     }

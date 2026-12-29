@@ -5,13 +5,15 @@ import com.ragcapstone.ingest.FixedSizeBatchingStrategy;
 import com.ragcapstone.ingest.Sleeper;
 import org.springframework.ai.embedding.BatchingStrategy;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 
-/** Embedding batches of a fixed size, and retries around every embedding model. */
+/**
+ * Embedding batches of a fixed size, and retries around every embedding model, in every profile.
+ */
 @Configuration(proxyBeanMethods = false)
-@Profile("!mcp")
+@EnableConfigurationProperties(EmbeddingProperties.class)
 public class EmbeddingConfig {
 
   @Bean
