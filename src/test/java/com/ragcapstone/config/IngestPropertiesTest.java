@@ -33,7 +33,7 @@ class IngestPropertiesTest {
     System.arraycopy(DEFAULTS, 0, all, 0, DEFAULTS.length);
     System.arraycopy(overrides, 0, all, DEFAULTS.length, overrides.length);
     return new ApplicationContextRunner()
-        .withUserConfiguration(IngestConfig.class)
+        .withUserConfiguration(IngestConfig.class, EmbeddingConfig.class)
         .withPropertyValues(all);
   }
 
