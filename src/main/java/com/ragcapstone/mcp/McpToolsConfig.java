@@ -12,9 +12,13 @@ public class McpToolsConfig {
 
   @Bean
   ToolCallbackProvider ragDebugTools(
-      PgvectorStatusTool pgvectorStatusTool, EmbeddingModelInfoTool embeddingModelInfoTool) {
+      PgvectorStatusTool pgvectorStatusTool,
+      EmbeddingModelInfoTool embeddingModelInfoTool,
+      InspectChunksTool inspectChunksTool,
+      IngestionSmokeTestTool ingestionSmokeTestTool) {
     return MethodToolCallbackProvider.builder()
-        .toolObjects(pgvectorStatusTool, embeddingModelInfoTool)
+        .toolObjects(
+            pgvectorStatusTool, embeddingModelInfoTool, inspectChunksTool, ingestionSmokeTestTool)
         .build();
   }
 }

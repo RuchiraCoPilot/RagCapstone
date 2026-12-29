@@ -33,6 +33,7 @@ public final class JarProcess {
 
     ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
     builder.environment().remove("GEMINI_API_KEY");
+    builder.environment().remove("RAG_API_KEY");
     builder.environment().putAll(env);
     try {
       Process process = builder.start();
