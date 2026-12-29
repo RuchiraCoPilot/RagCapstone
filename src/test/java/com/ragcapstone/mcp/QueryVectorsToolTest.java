@@ -171,7 +171,7 @@ class QueryVectorsToolTest {
   void wrongTypedOptionsAreValidationErrors() throws Exception {
     when(service.retrieve(any(), any())).thenReturn(result(List.of()));
     List<Object[]> bad = new ArrayList<>();
-    for (Object topK : new Object[] {5.5, "5", true, 0, 51}) {
+    for (Object topK : new Object[] {5.5, "5", true, 0, 51, 1e10, -1}) {
       bad.add(new Object[] {topK, null});
     }
     for (Object threshold : new Object[] {"0.5", true, 1.5}) {
