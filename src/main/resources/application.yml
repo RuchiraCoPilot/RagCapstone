@@ -96,6 +96,17 @@ rag:
   screening:
     boundary-window-tokens: 50
     density-threshold: 0.05
+  retrieval:
+    top-k: 5
+    max-top-k: 50
+    similarity-threshold: 0.75
+    max-query-tokens: 512
+    access:
+      tenant-id: local
+      sensitivity-labels:
+        - internal
+      roles:
+        - reader
 ---
 spring:
   config:
