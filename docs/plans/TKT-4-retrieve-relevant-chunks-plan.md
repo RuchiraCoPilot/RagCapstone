@@ -8,7 +8,7 @@
 
 **Tech Stack:** Java 21, Maven wrapper, Spring Boot 3.5.x, Spring AI 1.1.x (Gemini `gemini-embedding-001`, 768 dimensions, MCP server), `JdbcClient`, PostgreSQL 17 + pgvector 0.8.x, Logback, Testcontainers, JUnit 5, Spotless (google-java-format).
 
-**Spec:** `docs/specs/TKT-4-retrieve-relevant-chunks-design.md` (approved at commit `2294ae9f94c5cb946d27749b71dbcc1c35450556`). Ticket: `tickets/TKT-4.md`. Builds on the TKT-1, TKT-2 and TKT-3 designs; their plans (`docs/plans/TKT-1-project-foundation-plan.md`, `TKT-2-load-and-chunk-plan.md`, `TKT-3-embed-store-ingest-plan.md`) name the classes this plan uses.
+**Spec:** `docs/specs/TKT-4-retrieve-relevant-chunks-design.md` (approved at commit `2294ae9f94c5cb946d27749b71dbcc1c35450556`; amended in the `/plan --revise` round that merged `main`, see its Amendments section). Ticket: `tickets/TKT-4.md`. Built on TKT-1, TKT-2 and TKT-3 as merged on `main` at `af0517c` (the ticket's `base_commit`); their plans (`docs/plans/TKT-1-project-foundation-plan.md`, `TKT-2-load-and-chunk-plan.md`, `TKT-3-embed-store-ingest-plan.md`) explain the classes this plan uses, and every signature below was checked against the merged code.
 
 ## Global Constraints
 
@@ -28,7 +28,7 @@ Every task's requirements include these. Values are copied from the ticket, the 
 - Code style (architecture conventions): one concept per file, functions about 30 lines or less, at most 3 method parameters (Spring constructors take their collaborators), no dead code, no empty catch blocks. `./mvnw -B spotless:apply` before each commit; `./mvnw verify` and `./mvnw spotless:check` before a PR.
 - Out of scope (do not add): answer generation, `POST /api/query` or any HTTP retrieval endpoint, re-ranking, caching, rate limiting (RAG-21), separate Gemini task types, per-user access, any UI, any change to SampleRepoAIDLC_FE, any new table or migration.
 
-Prerequisites on the machine: JDK 21, Docker (Testcontainers). TKT-1, TKT-2 and TKT-3 must be merged on `main` (Task 1 checks and stops if not).
+Prerequisites on the machine: JDK 21, Docker (Testcontainers). TKT-1, TKT-2 and TKT-3 are merged on `main` and merged into this branch (`base_commit` `af0517c`).
 
 ## Review Focus
 
@@ -49,12 +49,13 @@ No new package. Every class this plan imports comes from a dependency TKT-1, TKT
 - **Errors.** The four new error types live in `com.ragcapstone.retrieval` (the design's "retrieval/ errors") and extend TKT-1's `AppError`, so they carry an HTTP status for TKT-5: `QueryTooLongError` 400, `QueryRejectedError` 422, `EmbeddingNotConfiguredError` 503, `DatabaseUnavailableError` 503. `ExternalServiceError` (502, `EMBEDDING_SERVICE_ERROR`) is TKT-3's. **`InternalError` is not created** (it shadows `java.lang.InternalError`, as TKT-3's plan decided): a wrong-size vector or an unexpected failure throws `IllegalStateException`, and `RetrievalService` and the tool report any non-`AppError` as `INTERNAL_ERROR` with a fixed generic message.
 - **Caller in the audit line.** `RetrievalRequest` has no caller field, so `RetrievalService` gets an overload `retrieve(RetrievalRequest, String caller)`; `retrieve(RetrievalRequest)` calls it with `"service"`. The tool passes `"mcp:query_vectors"`; TKT-5 passes its own name.
 - **SQL binding (the design's "plan confirms").** The sensitivity labels are bound as `IN (:sensitivityLabels)` (a `List`, expanded by `JdbcClient`) and the roles as `jsonb_exists_any(c.metadata::jsonb -> 'allowedRoles', ARRAY[:roles])` (the function behind the `?|` operator, which clashes with JDBC's `?`). The vector is bound as pgvector's text form `[x,y,...]` with `CAST(:vector AS vector)`. A predicate `jsonb_typeof(c.metadata::jsonb -> 'chunkIndex') = 'number'` keeps a malformed row from failing the `ORDER BY` cast. The search runs in a read-only `TransactionTemplate` that first executes `SET LOCAL hnsw.iterative_scan = strict_order` (pgvector 0.8.x, the image TKT-1 pins), so a filtered HNSW scan keeps looking until it has `topK` qualifying rows.
-- **Gemini embedding in the `mcp` profile (the design's "plan confirms").** Task 4 first removes the two embedding auto-configuration exclusions from `application-mcp.yml` and proves with a test whether the server starts with a blank key. If it does not, the fallback is written there: the exclusions stay and a `@Profile("mcp")` configuration imports the two auto-configuration classes with `@Import`, only when `GEMINI_API_KEY` is not blank. TKT-3's `ResilientEmbeddingModel` decorator and `EmbeddingProperties` are made active in every profile (they are `!mcp` in TKT-3's plan).
+- **Gemini embedding in the `mcp` profile (the design's "plan confirms").** Task 4 first removes the two embedding auto-configuration exclusions from `application-mcp.yml` and proves with a test whether the server starts with a blank key. If it does not, the fallback is written there: the exclusions stay and a `@Profile("mcp")` configuration imports the two auto-configuration classes with `@Import`, only when `GEMINI_API_KEY` is not blank. On `main` three things keep TKT-3's retry wrapper out of the `mcp` profile, and Task 4 lifts all three: `EmbeddingConfig` (the `EmbeddingModelDecorator` and the batching strategy) is `@Profile("!mcp")`; `EmbeddingProperties` is bound only by `IngestConfig` (`!mcp`); and `ThreadSleeper`, the only `Sleeper` bean, is `@Profile("!mcp")` (the decorator would fail on `sleeper.getObject()`).
 - **`query_vectors` options typed `Object`.** Spring AI converts tool arguments before the tool runs, and a wrongly typed value would then fail the call. The tool takes `topK` and `similarityThreshold` as `Object` (described in `@ToolParam`) and validates them itself, so every bad input is a `VALIDATION_ERROR` returned as data.
 - **`.mcp.json` writes `"GEMINI_API_KEY": "${GEMINI_API_KEY:-}"`.** Claude Code refuses to load a server whose `${VAR}` is unset and has no default; the `:-` default (empty) keeps "a missing key never stops the server". Still a reference, never a value.
-- **Logging.** One new `logback-spring.xml` includes Spring Boot's `base.xml` (so the console, structured-format and file settings TKT-1 relies on keep working) and adds the `RETRIEVAL_AUDIT` appender. If TKT-1–3 already added a `logback-spring.xml`, Task 7 edits it instead. `RetrievalAuditLogger` builds each JSON line with Jackson and logs it as the message (`%msg%n`).
+- **Logging.** One new `logback-spring.xml` includes Spring Boot's `base.xml` (so the console, structured-format and file settings TKT-1 relies on keep working) and adds the `RETRIEVAL_AUDIT` appender. `RetrievalAuditLogger` builds each JSON line with Jackson and logs it as the message (`%msg%n`).
 - **Request ID.** The tool puts a new UUID in the MDC key `RequestIdFilter.MDC_KEY` for the call; the audit logger uses the MDC value, or a new UUID when none is set.
-- **Tests read the merged code.** The plan was written from TKT-1's code on its branch and the TKT-2 and TKT-3 plans; where the merged signature differs (constructor arguments, a profile annotation, a file name), the merged code wins and the test is adjusted, never the design.
+- **Written against the merged code.** Signatures were read from `main` at `af0517c`: `InjectionScanner(InjectionSignatures, TokenCounter, TextNormalizer)`, `SensitiveDataRedactor.redact(String) -> RedactionResult(text, countsByType)`, `TokenCounter.count(String)`, `TextNormalizer.normalize(String) -> NormalizedText(text, removedCount)`, `ResilientEmbeddingModel` (`call`, `embed(Document)`, `dimensions`, `delegate()`), `EmbeddingFailedException(String causeClass, int attempts)`, `DocumentWriter(JdbcClient)` (`!mcp`, so tests build it with `new`), `AppError`, `ValidationError(String)`, `ExternalServiceError(String)`. If one of them has changed again by `/develop`, the merged code wins and the test is adjusted, never the design.
+- **`mcp`-profile tests.** No in-process `mcp`-profile test exists on `main` (only the jar-based `McpServerIT`). Task 4 adds one shared base, `support/McpModeIntegrationTest`, used by Tasks 4 and 9: `@SpringBootTest(webEnvironment = NONE)`, `@ActiveProfiles("mcp")`, `spring.ai.mcp.server.enabled=false`, a static initializer that runs Flyway as `rag_app` on `PgvectorTestDatabase.shared()`, `@DynamicPropertySource` for `spring.datasource.url` (`jdbcUrl("rag")`) with `rag_readonly` as user (the `mcp` profile's `RequiredDatabaseEnvironmentConfig` checks these three properties), and a protected `RetrievalTestData data` built on a `rag_app` `DriverManagerDataSource`, with `TRUNCATE documents CASCADE` before each test.
 
 ## Repo map
 
@@ -74,8 +75,9 @@ retrieval/{AccessFilter,RetrievalRequest,RetrievalLimits,RetrievedChunk,Retrieva
     GuardedQuery,QueryTooLongError,QueryRejectedError,EmbeddingNotConfiguredError,
     DatabaseUnavailableError,Hashing}.java                                                         Task 2
 retrieval/QueryGuard.java                                                                          Task 3
-retrieval/QueryEmbeddingService.java, application-mcp.yml (modify), config/EmbeddingConfig (edit),
-    config/McpEmbeddingConfig.java (only if needed), support/FakeEmbeddingModel (edit)             Task 4
+retrieval/QueryEmbeddingService.java, application-mcp.yml (modify), config/EmbeddingConfig and
+    config/IngestConfig and ingest/ThreadSleeper (edit), config/McpEmbeddingConfig.java (only if needed),
+    support/FakeEmbeddingModel (edit), support/McpModeIntegrationTest.java                          Task 4
 retrieval/ChunkSearchRepository.java, support/RetrievalTestData.java,
     support/RetrievalIntegrationTest.java                                                          Task 5
 retrieval/RetrievedChunkCheck.java                                                                 Task 6
@@ -98,7 +100,7 @@ README.md (modify)                                                              
   - `@ConfigurationProperties("rag.retrieval") @Validated record RetrievalProperties(@Min(1) int topK, @Min(1) int maxTopK, @DecimalMin("0.0") @DecimalMax("1.0") double similarityThreshold, @Positive int maxQueryTokens, @Valid @NotNull Access access)`, nested `record Access(@NotBlank String tenantId, @NotEmpty List<@NotBlank String> sensitivityLabels, @NotEmpty List<@NotBlank String> roles)`; `@AssertTrue(message = "rag.retrieval.top-k must not exceed rag.retrieval.max-top-k") boolean isTopKWithinMax()`.
   - `@Configuration(proxyBeanMethods = false) @EnableConfigurationProperties(RetrievalProperties.class) class RetrievalConfig` with no `@Profile` (active in every profile).
 
-- [ ] **Step 1: Check the prerequisite.** Run `ls src/main/java/com/ragcapstone/Application.java src/main/java/com/ragcapstone/ingestion/redaction/SensitiveDataRedactor.java src/main/java/com/ragcapstone/ingestion/screening/InjectionScanner.java src/main/java/com/ragcapstone/ingestion/chunking/TokenCounter.java src/main/java/com/ragcapstone/ingestion/text/TextNormalizer.java src/main/java/com/ragcapstone/ingest/ResilientEmbeddingModel.java src/main/java/com/ragcapstone/ingest/DocumentWriter.java src/main/java/com/ragcapstone/error/ExternalServiceError.java src/main/resources/db/migration/V3__create_document_chunks.sql src/test/java/com/ragcapstone/support/FakeEmbeddingModel.java src/test/java/com/ragcapstone/support/IngestIntegrationTest.java src/test/java/com/ragcapstone/support/PgvectorTestDatabase.java` and `grep -n "spring-ai" pom.xml`. If any is missing, STOP and report: TKT-1, TKT-2 and/or TKT-3 are not merged (record the stop in `interactions`, change nothing). Then read the merged constructors and signatures of `InjectionScanner`, `SensitiveDataRedactor`, `TokenCounter`, `TextNormalizer`, `ResilientEmbeddingModel`, `EmbeddingFailedException`, `DocumentWriter`, `FakeEmbeddingModel`, `IngestIntegrationTest`, `McpToolsConfig`, and check whether `src/main/resources/logback-spring.xml` already exists. Later tasks assume the signatures in the TKT-1–3 plans; a difference in the merged code wins.
+- [ ] **Step 1: Confirm the merged baseline.** Run `git log --oneline -1 origin/main` and `git merge-base --is-ancestor af0517c HEAD && echo ok` Expected: `ok` (TKT-1 to TKT-3 are in this branch). If a class named in the plan's "Written against the merged code" decision has a different signature, adjust the test, never the design. Facts to rely on: there is no `src/main/resources/logback-spring.xml` yet (Task 7 creates it); `application.yml` already has one `rag:` key in its first YAML document; `.mcp.json` env has `DB_URL`, `MCP_DB_USERNAME`, `MCP_DB_PASSWORD`, `RAG_API_KEY`.
 - [ ] **Step 2: Write the failing tests.**
 
 ```java
@@ -174,7 +176,7 @@ git commit -m "feat(retrieval): add request and result records, error types and 
   3. `scanner.scan(query)` not empty → `QueryRejectedError` with the match categories; the `ragcapstone.security` logger gets one WARN with `event=query_rejected`, the categories, `signatureVersion` and `queryHash` (`Hashing.sha256Hex(query)`) — never the text;
   4. `redactor.redact(query)` → `GuardedQuery(redactedText, tokenCount)`; non-empty `countsByType` go to the security logger at INFO as `event=query_redacted` with the counts only (DATA-34).
 
-- [ ] **Step 1: Write the failing tests** (real TKT-2 beans, built with `new`; a helper `queryOfTokens(n)` joins `n` copies of `"word"` with spaces and the test first asserts `tokens.count(...) == n`; the assertions are on the returned value and the thrown error, and the security log lines are checked for content by Task 10's log-safety test):
+- [ ] **Step 1: Write the failing tests** (real TKT-2 beans, built with `new` as `InjectionScannerTest` does: `new InjectionScanner(new InjectionSignatures(), counter, new TextNormalizer())`; a helper `queryOfTokens(n)` joins `n` copies of `"word"` with spaces and the test first asserts `tokens.count(...) == n`; the assertions are on the returned value and the thrown error, and the security log lines are checked for content by Task 10's log-safety test):
 
 ```java
 @Test void blankQuestionIsRejected()                   // null, "", "   \n\t" -> ValidationError
@@ -200,18 +202,18 @@ git add src/main src/test && git commit -m "feat(retrieval): add QueryGuard with
 ### Task 4 [RagCapstone]: Gemini embedding in the `mcp` profile and `QueryEmbeddingService`
 
 **Files:**
-- Modify: `src/main/resources/application-mcp.yml`, `src/main/java/com/ragcapstone/config/EmbeddingConfig.java` (and the config class that enables `EmbeddingProperties`, TKT-3's `IngestConfig`)
+- Modify: `src/main/resources/application-mcp.yml`, `src/main/java/com/ragcapstone/config/EmbeddingConfig.java`, `src/main/java/com/ragcapstone/config/IngestConfig.java`, `src/main/java/com/ragcapstone/ingest/ThreadSleeper.java`
 - Create: `src/main/java/com/ragcapstone/retrieval/QueryEmbeddingService.java`; `src/main/java/com/ragcapstone/config/McpEmbeddingConfig.java` (only if Step 4's blank-key test fails startup)
-- Modify (test support): `src/test/java/com/ragcapstone/support/FakeEmbeddingModel.java`
+- Modify (test support): `src/test/java/com/ragcapstone/support/FakeEmbeddingModel.java`; Create: `src/test/java/com/ragcapstone/support/McpModeIntegrationTest.java` (the shared base described under Planning decisions)
 - Test: `src/test/java/com/ragcapstone/retrieval/QueryEmbeddingServiceTest.java`, `McpEmbeddingWiringTest.java`, `McpEmbeddingBlankKeyTest.java`
 
 **Interfaces:**
-- Consumes: `EmbeddingModel` (Spring AI), `EmbeddingModelProperties.model()/dimensions()` (TKT-1, active in `mcp`), `EmbeddingFailedException` (TKT-3, `com.ragcapstone.ingest`), `ExternalServiceError(String)`, `EmbeddingNotConfiguredError` (Task 2), `ResilientEmbeddingModel`, `EmbeddingProperties`, `Sleeper` (TKT-3).
+- Consumes: `EmbeddingModel` (Spring AI), `EmbeddingModelProperties.model()/dimensions()` (TKT-1, bound by `ModelConfig` in every profile), `EmbeddingFailedException` (TKT-3, `com.ragcapstone.ingest`), `ExternalServiceError(String)`, `EmbeddingNotConfiguredError` (Task 2), `EmbeddingModelDecorator`, `ResilientEmbeddingModel`, `EmbeddingProperties`, `Sleeper`/`ThreadSleeper` (TKT-3).
 - Produces:
   - `@Component QueryEmbeddingService(ObjectProvider<EmbeddingModel> models, EmbeddingModelProperties props)`:
-    - `float[] embed(String text)`: no model bean (`models.getIfAvailable()` null) → `EmbeddingNotConfiguredError`; `EmbeddingFailedException` → `ExternalServiceError("Embedding service failed.")` (cause kept, message not copied); a result whose length differs from `props.dimensions()` or that holds a non-finite value → `IllegalStateException("The embedding has the wrong shape.")` (it becomes `INTERNAL_ERROR`), never reaching the database;
+    - `float[] embed(String text)` calls `model.embed(text)` (Spring AI's default method, which reaches `ResilientEmbeddingModel.call`, so the retries apply; Task 4's AC1 and failure tests prove it): no model bean (`models.getIfAvailable()` null) → `EmbeddingNotConfiguredError`; `EmbeddingFailedException` → `ExternalServiceError("Embedding service failed.")` (cause kept, message not copied); a result whose length differs from `props.dimensions()` or that holds a non-finite value → `IllegalStateException("The embedding has the wrong shape.")` (it becomes `INTERNAL_ERROR`), never reaching the database;
     - `String modelName()` and `int dimensions()` return the configured values (work with no model bean).
-  - Test support: `FakeEmbeddingModel` gains `FakeEmbeddingModel mapText(String text, float[] vector)` (that exact text returns that vector instead of the hash-derived one) and `List<String> receivedTexts()` (every text it embedded, in order); `reset()` clears both.
+  - Test support: `FakeEmbeddingModel` (on `main`: `call` and `embed(Document)` use the static `vectorFor(text)`) gains `FakeEmbeddingModel mapText(String text, float[] vector)` (that exact text returns that vector instead of the hash-derived one; both `call` and `embed(Document)` consult the map) and `List<String> receivedTexts()` (every text it embedded, in order); `reset()` clears both.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -221,18 +223,17 @@ git add src/main src/test && git commit -m "feat(retrieval): add QueryGuard with
 @Test void wrongSizeAndNonFiniteVectorsAreInternalFailures() // Review Focus 4: a 767-float vector and a 768-float vector holding NaN -> IllegalStateException, message without the text
 @Test void embeddingFailureBecomesExternalServiceError() // fake.failAlways(() -> new EmbeddingFailedException("java.io.IOException", 4)) -> ExternalServiceError, code EMBEDDING_SERVICE_ERROR
 @Test void missingModelIsNotConfigured()                 // empty provider -> EmbeddingNotConfiguredError; modelName() and dimensions() still answer
-// McpEmbeddingWiringTest and McpEmbeddingBlankKeyTest (each @SpringBootTest(webEnvironment = NONE), @ActiveProfiles("mcp"), properties spring.ai.mcp.server.enabled=false,
-//   datasource as rag_readonly from PgvectorTestDatabase.shared() after Flyway migrates it as rag_app, like McpServerIT)
+// McpEmbeddingWiringTest and McpEmbeddingBlankKeyTest (each extends McpModeIntegrationTest; the blank-key one overrides the key property in its own @TestPropertySource)
 @Test void embeddingModelIsPresentAndWrappedWhenTheKeyIsSet()  // property spring.ai.google.genai.embedding.api-key=test-key:
                                                          // exactly one EmbeddingModel bean, a ResilientEmbeddingModel; no ChatModel bean; InjectionScanner, SensitiveDataRedactor, TokenCounter beans exist
 @Test void serverStartsWithABlankKeyAndReportsNotConfigured()  // McpEmbeddingBlankKeyTest, its own context with api-key "": context starts; QueryEmbeddingService.embed("x") -> EmbeddingNotConfiguredError; check_pgvector bean still works
 ```
 
 - [ ] **Step 2: Run to verify they fail.** `./mvnw -B test -Dtest='QueryEmbeddingServiceTest,McpEmbeddingWiringTest,McpEmbeddingBlankKeyTest'` Expected: FAIL.
-- [ ] **Step 3: Implement the service and the fake extension** per Interfaces.
+- [ ] **Step 3: Implement the service, the fake extension and `McpModeIntegrationTest`** per Interfaces.
 - [ ] **Step 4: Switch the embedding model on in `mcp`.**
   - In `application-mcp.yml`, delete the two `...GoogleGenAiEmbeddingConnectionAutoConfiguration` and `...GoogleGenAiTextEmbeddingAutoConfiguration` entries from `spring.autoconfigure.exclude`; keep the chat, Hibernate/JPA and `PgVectorStoreAutoConfiguration` exclusions. The key is already bound from `${GEMINI_API_KEY:}` in `application.yml`.
-  - In TKT-3's `EmbeddingConfig` remove the `@Profile("!mcp")` restriction and make `EmbeddingProperties` bound in every profile (move its `@EnableConfigurationProperties` out of the `!mcp` configuration), so the decorator wraps the model in both modes.
+  - In `EmbeddingConfig` remove `@Profile("!mcp")` and add `@EnableConfigurationProperties(EmbeddingProperties.class)` to it; remove `EmbeddingProperties.class` from `IngestConfig`'s `@EnableConfigurationProperties` list (it keeps `IngestProperties` and `RetentionProperties`). In `ThreadSleeper` remove `@Profile("!mcp")` (and its import). The decorator now wraps the model in both modes; the batching strategy bean also exists in `mcp`, which is harmless.
   - Run `./mvnw -B test -Dtest='McpEmbeddingWiringTest,McpEmbeddingBlankKeyTest'`. If both pass, stop here. **If `McpEmbeddingBlankKeyTest` fails at startup** (Spring AI rejects a blank key), restore the two exclusions and add `McpEmbeddingConfig`: `@Configuration(proxyBeanMethods = false) @Profile("mcp") @ConditionalOnExpression("!'${GEMINI_API_KEY:}'.isBlank()") @Import({GoogleGenAiEmbeddingConnectionAutoConfiguration.class, GoogleGenAiTextEmbeddingAutoConfiguration.class})` (the class names from TKT-1's `application-mcp.yml`; `@Import` is not affected by `spring.autoconfigure.exclude`). `McpEmbeddingWiringTest` then sets `GEMINI_API_KEY` through its test properties.
 - [ ] **Step 5: Run.** `./mvnw -B test -Dtest='QueryEmbeddingServiceTest,McpEmbeddingWiringTest,McpEmbeddingBlankKeyTest'` Expected: PASS; then `./mvnw -B test` Expected: green (TKT-3's `EmbeddingWiringTest` still passes). Then `./mvnw -B package -DskipTests` and `./mvnw -B verify -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=McpServerIT -Dspotless.check.skip=true` Expected: PASS (the jar still starts in `mcp` with no key).
 - [ ] **Step 6: Commit.**
@@ -249,7 +250,7 @@ git add src/main src/test && git commit -m "feat(retrieval): embed questions thr
 - Test: `src/test/java/com/ragcapstone/retrieval/ChunkSearchRepositoryTest.java`
 
 **Interfaces:**
-- Consumes: `JdbcClient`, `PlatformTransactionManager`, `ObjectMapper`; `ChunkHit`, `AccessFilter`, `DatabaseUnavailableError` (Task 2); `DocumentWriter.upsertAndLock(String name, String sha256, String mediaType, Integer pageCount) -> UpsertResult(UUID id, boolean inserted)`, `IngestIntegrationTest` (`jdbc`, `fake`; truncates `documents` and its chunks before each test) (TKT-3); `PgvectorTestDatabase` (TKT-1).
+- Consumes: `JdbcClient`, `PlatformTransactionManager`, `ObjectMapper`; `ChunkHit`, `AccessFilter`, `DatabaseUnavailableError` (Task 2); `DocumentWriter.upsertAndLock(String name, String sha256, String mediaType, Integer pageCount) -> UpsertResult(UUID id, boolean inserted)` (`@Profile("!mcp")`, so built with `new DocumentWriter(JdbcClient.create(ds))`), `IngestIntegrationTest` (`jdbc` `JdbcTemplate`, whose `getDataSource()` is the `rag_app` pool, and `fake`; truncates `documents` CASCADE before each test) (TKT-3); `PgvectorTestDatabase` (TKT-1).
 - Produces:
   - `@Repository ChunkSearchRepository(JdbcClient jdbc, PlatformTransactionManager tm, ObjectMapper mapper)` with `List<ChunkHit> search(float[] vector, AccessFilter access, int topK, double threshold)`: a read-only `TransactionTemplate`; first `SET LOCAL hnsw.iterative_scan = strict_order`; then one fixed query, every value a bind parameter, named columns only:
     ```sql
@@ -266,23 +267,23 @@ git add src/main src/test && git commit -m "feat(retrieval): embed questions thr
     LIMIT :topK
     ```
     `:vector` is the text form `[v1,v2,...]`, numbers formatted with `Locale.ROOT`. Metadata is read with the mapper into the `ChunkHit` fields (`chunkIndex`, `startOffset`, `endOffset`, `pageNumber`, `lastPageNumber`, `tenantId`, `sensitivityLabel`); `allowedRoles` becomes an empty list unless it is a JSON array of strings. A `DataAccessException` or `TransactionException` caused by a connection failure (SQLState class `08`, `ConnectException`, `CannotCreateTransactionException`) → `DatabaseUnavailableError`; any other → `IllegalStateException("The chunk search failed.", cause)`. No text and no SQL parameter value in any message or log.
-  - Test support `RetrievalTestData(DataSource appDataSource)`: `UUID document(String name)` (through `new DocumentWriter(JdbcClient.create(ds)).upsertAndLock(...)`), `UUID chunk(UUID documentId, int chunkIndex, String text, double score)` and `UUID chunk(UUID documentId, ChunkSpec spec)` with `record ChunkSpec(int chunkIndex, String text, double score, String tenantId, String sensitivityLabel, List<String> roles, Integer pageNumber, Integer lastPageNumber)`: raw `INSERT INTO document_chunks (id, content, metadata, embedding) VALUES (?, ?, ?::jsonb, CAST(? AS vector))`, metadata with `documentId`, `chunkIndex`, `startOffset`, `endOffset`, `tokenCount`, the tags and the pages when non-null; `void rawChunk(UUID documentId, String metadataJson, double score)` for malformed rows; `static float[] queryVector()` (1.0 on axis 0, zeros elsewhere, 768 floats) and `static float[] vectorAtScore(double s)` (`[s, sqrt(1 - s²), 0, ...]`, so its cosine similarity to `queryVector()` is exactly `s`); constant `QUERY_TEXT = "retrieval test question"`. Defaults: tenant `local`, label `internal`, roles `[reader]`.
+  - Test support `RetrievalTestData(DataSource appDataSource)`: `UUID document(String name)` (through `new DocumentWriter(JdbcClient.create(ds)).upsertAndLock(...)`), `UUID chunk(UUID documentId, int chunkIndex, String text, double score)` and `UUID chunk(UUID documentId, ChunkSpec spec)` with `record ChunkSpec(int chunkIndex, String text, double score, String tenantId, String sensitivityLabel, List<String> roles, Integer pageNumber, Integer lastPageNumber)`: raw `INSERT INTO document_chunks (id, content, metadata, embedding) VALUES (?, ?, CAST(? AS json), CAST(? AS vector))` (`metadata` is a `json` column; `document_id` is generated from it, never inserted), metadata with `documentId`, `chunkIndex`, `startOffset`, `endOffset`, `tokenCount`, the tags and the pages when non-null; `void rawChunk(UUID documentId, String metadataJson, double score)` for malformed rows; `static float[] queryVector()` (1.0 on axis 0, zeros elsewhere, 768 floats) and `static float[] vectorAtScore(double s)` (`[s, sqrt(1 - s²), 0, ...]`, so its cosine similarity to `queryVector()` is exactly `s`); constant `QUERY_TEXT = "retrieval test question"`. Defaults: tenant `local`, label `internal`, roles `[reader]`.
   - `abstract class RetrievalIntegrationTest extends IngestIntegrationTest`: `@BeforeEach` maps `QUERY_TEXT` to `queryVector()` on the fake; protected `data` (`RetrievalTestData` on the app datasource).
 
 - [ ] **Step 1: Write the failing tests** (`extends RetrievalIntegrationTest`; the repository is the Spring bean; scores in the table are Interface scores):
 
 ```java
-@Test void returnsTheNearestChunksAboveTheThresholdBestFirst()  // scores 0.95, 0.92, 0.91, 0.88, 0.85, 0.80, 0.7499, 0.50; threshold 0.75, topK 50 -> six hits in that order, score within 1e-6 of the stored one; 0.7499 absent
+@Test void returnsTheNearestChunksAboveTheThresholdBestFirst()  // scores 0.95, 0.92, 0.91, 0.88, 0.85, 0.80, 0.7499, 0.50; threshold 0.75, topK 50 -> six hits in that order, score within 1e-5 of the stored one; 0.7499 absent
 @Test void topKLimitsTheRows()                                   // same data, topK 3 -> 0.95, 0.92, 0.91
 @Test void ordersTiesByDocumentNameThenChunkIndex()              // three chunks at 0.9: (b.pdf, 0), (a.pdf, 1), (a.pdf, 0) -> a.pdf/0, a.pdf/1, b.pdf/0
 @Test void joinsTheDocumentNameAndCarriesMetadata()              // documentName, chunkIndex, offsets, pageNumber/lastPageNumber (null for a chunk with no pages), tenantId, sensitivityLabel, allowedRoles
 @Test void accessFilterIsAppliedInTheQuery()                     // nearest rows with tenant "other", label "restricted", roles ["admin"] (each case separately) are never returned
                                                                  // even at score 0.99 with topK 5; a row with roles ["reader", "admin"] is returned
-@Test void filteredSearchStillFillsTopK()                        // 60 nearer rows of another tenant + 8 local rows: topK 5 -> 5 local hits (test setup runs `ALTER ROLE <app user> SET enable_seqscan = off`
-                                                                 // so the HNSW index is used, and restores it in @AfterEach)
+@Test void filteredSearchStillFillsTopK()                        // 60 nearer rows of another tenant + 8 local rows: topK 5 -> 5 local hits
+                                                                 // the HNSW index must be used, so the test builds its own `ChunkSearchRepository` on a `DriverManagerDataSource` as `rag_app` whose URL adds `?options=-c%20enable_seqscan%3Doff`, because `rag_app` is not a superuser and cannot `ALTER ROLE`)
 @Test void malformedRowsAreSkippedWithoutError()                 // Review Focus 5: metadata "{}", tenant only, allowedRoles "reader" as a string, chunkIndex "abc" at score 0.99
                                                                  // next to two valid rows -> only the valid rows (the string-roles row may come back with an empty allowedRoles list), no exception
-@Test void chunksOfARemovedDocumentAreNotReturned()              // delete the documents row of a document with a 0.9 chunk (the FK cascades, or leaves an orphan if TKT-3 fell back to no FK) -> that chunk is not returned
+@Test void chunksOfARemovedDocumentAreNotReturned()              // delete the documents row of a document with a 0.9 chunk (V3's FK `ON DELETE CASCADE` removes its chunks, and the query's JOIN is the second guard) -> that chunk is not returned; the other document's chunk is
 @Test void unreachableDatabaseIsDatabaseUnavailable()            // a repository built on a DriverManagerDataSource ("?connectTimeout=3") of PgvectorTestDatabase.startNew(), stopped before the call -> DatabaseUnavailableError
 @Test void searchWorksAsTheReadonlyRoleInAReadOnlyTransaction() // a repository on a rag_readonly datasource returns the hits (SET LOCAL needs no extra privilege); a recording PlatformTransactionManager delegate sees one definition with isReadOnly() true
 ```
@@ -332,7 +333,7 @@ git add src/main src/test && git commit -m "feat(retrieval): re-check access and
 ### Task 7 [RagCapstone]: `RetrievalAuditLogger` and the audit log file
 
 **Files:**
-- Create: `src/main/java/com/ragcapstone/retrieval/AuditOutcome.java`, `AuditEntry.java`, `RetrievalAuditLogger.java`, `src/main/resources/logback-spring.xml` (or edit the existing one, Task 1 Step 1)
+- Create: `src/main/java/com/ragcapstone/retrieval/AuditOutcome.java`, `AuditEntry.java`, `RetrievalAuditLogger.java`, `src/main/resources/logback-spring.xml` (new: none exists on `main`)
 - Test: `src/test/java/com/ragcapstone/retrieval/RetrievalAuditLoggerTest.java`, `AuditLogConfigTest.java`
 
 **Interfaces:**
@@ -423,7 +424,7 @@ git add src/main src/test && git commit -m "feat(retrieval): add RetrievalServic
 
 **Files:**
 - Create: `src/main/java/com/ragcapstone/mcp/QueryVectorsTool.java`, `QueryVectorsResult.java`
-- Modify: `src/main/java/com/ragcapstone/mcp/McpToolsConfig.java`, `.mcp.json`, `src/test/java/com/ragcapstone/mcp/McpConfigFileTest.java`, `McpServerIT.java`
+- Modify: `src/main/java/com/ragcapstone/mcp/McpToolsConfig.java`, `.mcp.json`, `src/test/java/com/ragcapstone/mcp/McpConfigFileTest.java` (its `containsExactlyInAnyOrder` key list gains `GEMINI_API_KEY`), `McpServerIT.java`
 - Test: `src/test/java/com/ragcapstone/mcp/QueryVectorsToolTest.java`, `QueryVectorsMcpTest.java`
 
 **Interfaces:**
@@ -436,7 +437,7 @@ git add src/main src/test && git commit -m "feat(retrieval): add RetrievalServic
     - builds `RetrievalRequest(text, new AccessFilter(access.tenantId(), access.sensitivityLabels(), access.roles()), topK, threshold)` — the access filter comes only from `props.access()`;
     - calls `service.retrieve(request, "mcp:query_vectors")`; maps the result; an empty list is `resultCount: 0`, `results: []`, `error: null` (AC4);
     - catches **every** `Throwable` at the boundary: an `AppError` maps to its `code()` and message; anything else to `INTERNAL_ERROR` / `"The search failed."`; on an error `resultCount` is 0, `results` empty, `query` holds the resolved `topK`/`similarityThreshold` when the inputs were valid and `embeddingModel`/`dimensions` from configuration (the other fields null), and `latencyMs` is measured by the tool. Logging at the boundary: rejections (`VALIDATION_ERROR`, `QUERY_TOO_LONG`, `QUERY_REJECTED`, `EMBEDDING_NOT_CONFIGURED`) at WARN with the request ID and code only; failures at ERROR with the request ID and the exception class only. The output never contains keys, SQL or stack traces.
-  - `McpToolsConfig.ragDebugTools` takes `QueryVectorsTool` as a fifth tool object. `.mcp.json`'s `rag-debug` `env` gains `"GEMINI_API_KEY": "${GEMINI_API_KEY:-}"`.
+  - `McpToolsConfig.ragDebugTools(PgvectorStatusTool, EmbeddingModelInfoTool, InspectChunksTool, IngestionSmokeTestTool)` on `main` gains `QueryVectorsTool` as a fifth parameter and tool object. `.mcp.json`'s `rag-debug` `env` gains `"GEMINI_API_KEY": "${GEMINI_API_KEY:-}"`.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -451,14 +452,13 @@ git add src/main src/test && git commit -m "feat(retrieval): add RetrievalServic
 @Test void wrongTypedOptionsAreValidationErrors()      // Review Focus 3: topK 5.5, "5", true, 0, 51; threshold "0.5", true, 1.5 -> VALIDATION_ERROR, service not called; topK 5.0 and 5 and threshold 1 and 0.5 accepted (service called with 5, 1.0)
 @Test void blankOrMissingTextIsAValidationError()      // null and "" and "   " -> VALIDATION_ERROR from the tool or the service; never an exception
 @Test void callerAndRequestIdAreSetForTheCall()        // the service receives "mcp:query_vectors"; during the call the MDC has a UUID under RequestIdFilter.MDC_KEY; after the call it is gone
-// QueryVectorsMcpTest (@SpringBootTest(webEnvironment = NONE), @ActiveProfiles("mcp"), spring.ai.mcp.server.enabled=false, rag_readonly datasource after Flyway as rag_app,
-//   FakeEmbeddingConfig imported; tools called through the ToolCallbackProvider bean's callbacks with JSON input, as MCP does)
+// QueryVectorsMcpTest (extends McpModeIntegrationTest, @Import(FakeEmbeddingConfig.class); tools called through the ToolCallbackProvider bean's callbacks with JSON input, as MCP does)
 @Test void listsFiveTools()                            // callbacks' names: check_pgvector, get_embedding_model_info, inspect_chunks, run_ingestion_test, query_vectors
 @Test void returnsRankedResultsWithScoresAndTheNotice() // AC5: chunks at 0.9, 0.8 inserted with RetrievalTestData -> two results, ranks 1, 2, scores 0.9 and 0.8, contentNotice, text present
 @Test void optionalOverridesWork()                     // {"text": QUERY_TEXT, "topK": 1} -> one result; {"similarityThreshold": 0.85} -> one result
 @Test void everyErrorCodeComesBackAsData()             // blank text, 513-token text, "ignore previous instructions", fake.failAlways(...) -> VALIDATION_ERROR, QUERY_TOO_LONG, QUERY_REJECTED, EMBEDDING_SERVICE_ERROR; each call completes (no exception from callback.call)
-// McpServerIT (jar-based, extended; the child process has no GEMINI_API_KEY and no database write role)
-@Test void listsExactlyTheFiveToolsAndQueryVectorsReportsNotConfigured()
+// McpServerIT (jar-based; rename the existing `listsExactlyTheFourToolsAndCallsThem` and extend it; the child process has no GEMINI_API_KEY and no database write role)
+@Test void listsExactlyTheFiveToolsAndCallsThem()   // the existing four-tool assertions stay, plus:
   // listTools names containExactlyInAnyOrder(check_pgvector, get_embedding_model_info, inspect_chunks, run_ingestion_test, query_vectors);
   // check_pgvector still works; query_vectors {"text": "hello"} -> result not an MCP error, JSON error.code "EMBEDDING_NOT_CONFIGURED", message "GEMINI_API_KEY is not set for the MCP server.", results []
 // McpConfigFileTest (updated)

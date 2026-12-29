@@ -51,7 +51,7 @@ The ticket fixes the stack and the rules:
 - API keys come from environment variables only and are never logged. Document and chunk content is never logged.
 - Local, single-user use with non-confidential sample documents.
 
-**What this builds on.** All three are designs whose code is not merged yet:
+**What this builds on.** All three are merged on `main` (af0517c), and this ticket is built on that code:
 - **TKT-1** (`docs/specs/TKT-1-project-foundation-design.md`):
   - Spring Boot 3.5.x / Spring AI 1.1.x, package `com.ragcapstone`, the `config/`, `error/` and `mcp/` packages;
   - `gemini-embedding-001` at 768 dimensions;
@@ -70,7 +70,7 @@ The ticket fixes the stack and the rules:
 
 Quarantined chunks never reach `document_chunks` (TKT-3), so they can't be retrieved.
 
-RagCapstone's snapshot for this ticket holds only a README. `/develop` for TKT-4 can only start once TKT-1, TKT-2 and TKT-3 are merged; the base check in `/plan` brings this ticket onto that `main`. If any of those designs changes, this one needs a revision.
+RagCapstone's `base_commit` for this ticket is af0517c, after the TKT-1 to TKT-3 merges. If any of those designs changes, this one needs a revision.
 
 ## Repos
 
@@ -144,7 +144,7 @@ All under `src/main/java/com/ragcapstone/` unless noted; tests mirror it under `
 
   The token count is taken on the question as given, before redaction.
 - **`retrieval/QueryEmbeddingService`** — `embed(String text) → float[]`, through the `EmbeddingModel` bean, the same bean, model and options as ingestion: `gemini-embedding-001`, 768 dimensions, behind TKT-3's `ResilientEmbeddingModel`.
-  - It checks the vector length equals the configured 768; otherwise `InternalError`.
+  - It checks the vector length equals the configured 768; otherwise an `IllegalStateException`, reported as `INTERNAL_ERROR`.
   - `EmbeddingFailedException` becomes `ExternalServiceError` (`EMBEDDING_SERVICE_ERROR`).
   - No `EmbeddingModel` bean (no key, MCP mode) → `EmbeddingNotConfiguredError` (`EMBEDDING_NOT_CONFIGURED`).
   - `modelName()` and `dimensions()` expose the configured values, for the tool's output and AC1's test.
@@ -163,7 +163,7 @@ All under `src/main/java/com/ragcapstone/` unless noted; tests mirror it under `
   ```
   - Runs in a read-only transaction.
   - The plan confirms the pgvector setting that keeps a filtered HNSW scan from returning fewer than `topK` qualifying rows (e.g. `SET LOCAL hnsw.iterative_scan = strict_order` on pgvector 0.8). It also confirms how the `?|` operator and the vector parameter are bound through `JdbcClient`.
-  - A `DataAccessException` becomes `DatabaseUnavailableError` (`DATABASE_UNAVAILABLE`) for a connection failure, otherwise `InternalError`.
+  - A `DataAccessException` becomes `DatabaseUnavailableError` (`DATABASE_UNAVAILABLE`) for a connection failure, otherwise an `IllegalStateException`, reported as `INTERNAL_ERROR`.
 - **`retrieval/RetrievedChunkCheck`** — `apply(List<ChunkHit>, AccessFilter) → List<RetrievedChunk>`:
   - drops any hit whose metadata access fields don't satisfy the filter (RAG-15, a second check after the SQL);
   - rescans each remaining text with `InjectionScanner`. A match keeps the chunk's rank and score, sets `withheld: true`, puts the categories in `flags` and returns `text: null` (RAG-16, PI-10), and the security logger gets the chunk ID and categories;
@@ -179,7 +179,7 @@ All under `src/main/java/com/ragcapstone/` unless noted; tests mirror it under `
 
   It never logs question text, chunk text or document names.
 - **`retrieval/RetrievalRequest`, `AccessFilter`, `RetrievalResult`, `RetrievedChunk`, `ChunkHit`, `GuardedQuery`** — records, shapes under Interfaces.
-- **`retrieval/` errors** — `QueryTooLongError`, `QueryRejectedError`, `EmbeddingNotConfiguredError`, `DatabaseUnavailableError` join TKT-1's `error/` hierarchy, together with the existing `ValidationError`, `ExternalServiceError` and `InternalError`. They carry no question or chunk text.
+- **`retrieval/` errors** — `QueryTooLongError`, `QueryRejectedError`, `EmbeddingNotConfiguredError`, `DatabaseUnavailableError` join TKT-1's `error/` hierarchy, together with the existing `ValidationError` and `ExternalServiceError`. There is no `InternalError` type: an unexpected failure is a plain `IllegalStateException`, and the boundary (the tool, or TKT-5's handler) reports it as `INTERNAL_ERROR`. They carry no question or chunk text.
 - **`config/RetrievalProperties`** — `@ConfigurationProperties("rag.retrieval")`, `@Validated` record, active in every profile:
   - `topK` (1–`maxTopK`), `maxTopK` (positive), `similarityThreshold` (0.0–1.0), `maxQueryTokens` (positive);
   - `access` (`tenantId` `@NotBlank`, `sensitivityLabels` `@NotEmpty`, `roles` `@NotEmpty`).
@@ -243,7 +243,7 @@ record RetrievedChunk(UUID chunkId, UUID documentId, String documentName, int ch
 | `EmbeddingNotConfiguredError` | `EMBEDDING_NOT_CONFIGURED` | no embedding model available (no `GEMINI_API_KEY`) |
 | `ExternalServiceError` | `EMBEDDING_SERVICE_ERROR` | Gemini still failing after TKT-3's retries |
 | `DatabaseUnavailableError` | `DATABASE_UNAVAILABLE` | database unreachable |
-| `InternalError` | `INTERNAL_ERROR` | anything else (e.g. wrong vector size) |
+| any other exception (`IllegalStateException`) | `INTERNAL_ERROR` | anything else (e.g. wrong vector size) |
 
 TKT-5 maps these to its HTTP statuses.
 
@@ -373,3 +373,8 @@ Output:
 - Separate Gemini task types for documents and queries; both use the same model and options.
 - Multi-tenant or per-user access; the single access filter comes from configuration.
 - Any UI; any change to SampleRepoAIDLC_FE.
+
+## Amendments
+
+- 2026-12-29 — Context: the base merge made "not merged yet" and "snapshot holds only a README" wrong; now states the merged baseline af0517c (base_merge)
+- 2026-12-29 — Components (retrieval/ errors, embedding and search failures) and Interfaces (error table): there is no `InternalError` type; unexpected failures are a plain `IllegalStateException` reported as `INTERNAL_ERROR` (base_merge)
