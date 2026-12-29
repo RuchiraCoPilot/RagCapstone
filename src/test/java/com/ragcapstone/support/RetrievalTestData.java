@@ -47,9 +47,23 @@ public final class RetrievalTestData {
   }
 
   public UUID chunk(UUID documentId, ChunkSpec spec) {
+    return chunkWithVector(documentId, spec, vectorAtScore(spec.score()));
+  }
+
+  /** A chunk stored with exactly this vector ({@code spec.score()} is ignored). */
+  public UUID chunkWithVector(UUID documentId, ChunkSpec spec, float[] vector) {
     UUID id = UUID.randomUUID();
-    insertRow(id, spec.text(), metadataOf(documentId, spec), vectorAtScore(spec.score()));
+    insertRow(id, spec.text(), metadataOf(documentId, spec), vector);
     return id;
+  }
+
+  /** One document with a default-tagged chunk per score, chunk index = position. */
+  public UUID scoredChunks(String documentName, double... scores) {
+    UUID document = document(documentName);
+    for (int i = 0; i < scores.length; i++) {
+      chunk(document, i, "chunk text " + i, scores[i]);
+    }
+    return document;
   }
 
   /** A row whose metadata is whatever the caller gives, for malformed-row tests. */
