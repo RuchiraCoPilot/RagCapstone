@@ -37,6 +37,7 @@ public final class PgvectorTestDatabase {
             .withPassword(SUPERUSER_PASSWORD)
             .withEnv("RAG_APP_PASSWORD", APP_PASSWORD)
             .withEnv("RAG_READONLY_PASSWORD", READONLY_PASSWORD)
+            .withCommand("postgres", "-c", "max_connections=300")
             .withCopyFileToContainer(
                 MountableFile.forHostPath("docker/init/01-roles.sh", 0755),
                 "/docker-entrypoint-initdb.d/01-roles.sh");

@@ -11,6 +11,14 @@ Direct dependencies added for document ingestion (TKT-2). Versions come from the
 | `org.apache.poi:poi-ooxml`, `poi-ooxml-full` (tests import them) | 5.5.1 | Apache-2.0 | https://central.sonatype.com/artifact/org.apache.poi/poi-ooxml |
 | `org.yaml:snakeyaml` (Spring Boot BOM version) | 2.4 | Apache-2.0 | https://central.sonatype.com/artifact/org.yaml/snakeyaml |
 
+## Direct dependencies added for storing and embedding (TKT-3)
+
+| Package | Version | License | Source |
+|---|---|---|---|
+| `org.springframework.ai:spring-ai-starter-vector-store-pgvector` | 1.1.8 | Apache-2.0 | https://central.sonatype.com/artifact/org.springframework.ai/spring-ai-starter-vector-store-pgvector |
+| `com.google.genai:google-genai` | 1.37.0 | Apache-2.0 | https://central.sonatype.com/artifact/com.google.genai/google-genai |
+| `com.pgvector:pgvector` (transitive, noted for the reviewer) | 0.1.6 | MIT | https://central.sonatype.com/artifact/com.pgvector/pgvector |
+
 ## Required notices by license
 
 - **Apache-2.0** (Tika, PDFBox, POI, SnakeYAML): the license text and each project's NOTICE file are inside the jars. Redistribution keeps them.

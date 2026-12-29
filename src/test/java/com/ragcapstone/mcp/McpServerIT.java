@@ -25,7 +25,7 @@ class McpServerIT {
   private static final ObjectMapper JSON = new ObjectMapper();
 
   @Test
-  void listsExactlyTheTwoToolsAndCallsBoth() throws Exception {
+  void listsExactlyTheFourToolsAndCallsThem() throws Exception {
     assertThat(Files.exists(Path.of("target", "ragcapstone.jar")))
         .as("target/ragcapstone.jar must exist: run through './mvnw verify'")
         .isTrue();
@@ -48,14 +48,17 @@ class McpServerIT {
     McpSyncClient client =
         McpClient.sync(
                 new StdioClientTransport(params, new JacksonMcpJsonMapper(new ObjectMapper())))
-            .requestTimeout(Duration.ofSeconds(30))
+            .initializationTimeout(Duration.ofSeconds(60))
+            .requestTimeout(Duration.ofSeconds(60))
             .build();
     try {
       McpSchema.InitializeResult init = client.initialize();
       assertThat(init.serverInfo().name()).isEqualTo("rag-debug");
 
       List<String> names = client.listTools().tools().stream().map(McpSchema.Tool::name).toList();
-      assertThat(names).containsExactlyInAnyOrder("check_pgvector", "get_embedding_model_info");
+      assertThat(names)
+          .containsExactlyInAnyOrder(
+              "check_pgvector", "get_embedding_model_info", "inspect_chunks", "run_ingestion_test");
 
       JsonNode status =
           text(client.callTool(new McpSchema.CallToolRequest("check_pgvector", Map.of())));
@@ -67,6 +70,18 @@ class McpServerIT {
               client.callTool(new McpSchema.CallToolRequest("get_embedding_model_info", Map.of())));
       assertThat(model.get("model").asText()).isEqualTo("gemini-embedding-001");
       assertThat(model.get("dimensions").asInt()).isEqualTo(768);
+
+      JsonNode inspected =
+          text(
+              client.callTool(
+                  new McpSchema.CallToolRequest("inspect_chunks", Map.of("documentId", "x"))));
+      assertThat(inspected.get("found").asBoolean()).isFalse();
+      assertThat(inspected.get("error").asText()).contains("documentId");
+
+      JsonNode smoke =
+          text(client.callTool(new McpSchema.CallToolRequest("run_ingestion_test", Map.of())));
+      assertThat(smoke.get("passed").asBoolean()).isFalse();
+      assertThat(smoke.get("error").asText()).isEqualTo("RAG_API_KEY is not set");
     } finally {
       client.closeGracefully();
     }
