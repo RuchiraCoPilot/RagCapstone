@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -42,6 +44,7 @@ public class ChunkSearchRepository {
       LIMIT :topK
       """;
 
+  private static final Logger LOG = LoggerFactory.getLogger(ChunkSearchRepository.class);
   private static final String CONNECTION_SQL_STATE_CLASS = "08";
 
   private final JdbcClient jdbc;
@@ -120,6 +123,8 @@ public class ChunkSearchRepository {
               meta.path("sensitivityLabel").asText(null),
               rolesOf(meta.path("allowedRoles"))));
     } catch (java.io.IOException e) {
+      LOG.warn(
+          "Unreadable chunk metadata chunkId={} exception={}", row.id(), e.getClass().getName());
       return java.util.Optional.empty();
     }
   }

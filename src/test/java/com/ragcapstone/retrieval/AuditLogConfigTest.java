@@ -33,7 +33,7 @@ class AuditLogConfigTest {
     assertThat(text(doc, "totalSizeCap")).isNotBlank();
     assertThat(text(doc, "fileNamePattern")).contains("%d{yyyy-MM-dd}");
     Element include = (Element) doc.getElementsByTagName("include").item(0);
-    assertThat(include.getAttribute("resource")).endsWith("base.xml");
+    assertThat(include.getAttribute("resource")).endsWith("defaults.xml");
     Element logger = (Element) doc.getElementsByTagName("logger").item(0);
     assertThat(logger.getAttribute("name")).isEqualTo("ragcapstone.retrieval-audit");
     assertThat(logger.getAttribute("additivity")).isEqualTo("false");

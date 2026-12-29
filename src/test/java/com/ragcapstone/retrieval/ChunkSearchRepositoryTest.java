@@ -3,6 +3,12 @@ package com.ragcapstone.retrieval;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ragcapstone.support.PgvectorTestDatabase;
 import com.ragcapstone.support.RetrievalIntegrationTest;
@@ -12,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -28,6 +35,8 @@ class ChunkSearchRepositoryTest extends RetrievalIntegrationTest {
 
   @Autowired ChunkSearchRepository repository;
   @Autowired ObjectMapper mapper;
+  @Autowired JdbcClient searchJdbc;
+  @Autowired PlatformTransactionManager transactionManager;
 
   private List<ChunkHit> search(int topK, double threshold) {
     return repository.search(RetrievalTestData.queryVector(), ACCESS, topK, threshold);
@@ -226,5 +235,37 @@ class ChunkSearchRepositoryTest extends RetrievalIntegrationTest {
     assertThat(readonly.search(RetrievalTestData.queryVector(), ACCESS, 5, 0.75)).hasSize(1);
     assertThat(seen).hasSize(1);
     assertThat(seen.get(0).isReadOnly()).isTrue();
+  }
+
+  @Test
+  void unreadableMetadataIsSkippedAndLoggedWithTheChunkIdOnly() {
+    UUID doc = data.document("unreadable.pdf");
+    UUID chunkId = data.chunk(doc, 0, "text that must not be logged", 0.9);
+    ObjectMapper failing =
+        new ObjectMapper() {
+          @Override
+          public JsonNode readTree(String content) throws JsonProcessingException {
+            throw new JsonParseException(null, "secret-parse-detail");
+          }
+        };
+    ChunkSearchRepository repo = new ChunkSearchRepository(searchJdbc, transactionManager, failing);
+    Logger logger = (Logger) LoggerFactory.getLogger(ChunkSearchRepository.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      List<ChunkHit> hits = repo.search(RetrievalTestData.queryVector(), ACCESS, 5, 0.75);
+      assertThat(hits).isEmpty();
+    } finally {
+      logger.detachAppender(appender);
+    }
+    assertThat(appender.list).hasSize(1);
+    ILoggingEvent event = appender.list.get(0);
+    assertThat(event.getLevel().toString()).isEqualTo("WARN");
+    assertThat(event.getFormattedMessage())
+        .contains(chunkId.toString())
+        .contains("JsonParseException")
+        .doesNotContain("secret-parse-detail")
+        .doesNotContain("text that must not be logged");
   }
 }

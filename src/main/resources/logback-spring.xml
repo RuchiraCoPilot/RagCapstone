@@ -1,6 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-  <include resource="org/springframework/boot/logging/logback/base.xml"/>
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+  <!-- SPRING-07: structured (ECS JSON) logs. The MCP server logs to a file only: stdout is its protocol channel. -->
+  <springProfile name="!mcp">
+    <include resource="org/springframework/boot/logging/logback/structured-console-appender.xml"/>
+    <root level="INFO">
+      <appender-ref ref="CONSOLE"/>
+    </root>
+  </springProfile>
+  <springProfile name="mcp">
+    <include resource="org/springframework/boot/logging/logback/structured-file-appender.xml"/>
+    <root level="INFO">
+      <appender-ref ref="FILE"/>
+    </root>
+  </springProfile>
 
   <!-- One JSON line per retrieval call: hashes, IDs, scores, no text. Kept 90 days (DATA-03). -->
   <appender name="RETRIEVAL_AUDIT" class="ch.qos.logback.core.rolling.RollingFileAppender">

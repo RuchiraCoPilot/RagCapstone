@@ -2,7 +2,7 @@ package com.ragcapstone.config;
 
 import org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration;
 import org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Profile;
@@ -13,7 +13,7 @@ import org.springframework.context.annotation.Profile;
  */
 @Configuration(proxyBeanMethods = false)
 @Profile("mcp")
-@ConditionalOnExpression("!'${GEMINI_API_KEY:}'.isBlank()")
+@Conditional(GeminiKeyPresent.class)
 @Import({
   GoogleGenAiEmbeddingConnectionAutoConfiguration.class,
   GoogleGenAiTextEmbeddingAutoConfiguration.class

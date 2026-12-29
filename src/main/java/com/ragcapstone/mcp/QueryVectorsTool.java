@@ -9,6 +9,9 @@ import com.ragcapstone.mcp.QueryVectorsResult.ErrorView;
 import com.ragcapstone.mcp.QueryVectorsResult.QueryInfo;
 import com.ragcapstone.mcp.QueryVectorsResult.ResultView;
 import com.ragcapstone.retrieval.AccessFilter;
+import com.ragcapstone.retrieval.AuditEntry;
+import com.ragcapstone.retrieval.AuditOutcome;
+import com.ragcapstone.retrieval.RetrievalAuditLogger;
 import com.ragcapstone.retrieval.RetrievalLimits;
 import com.ragcapstone.retrieval.RetrievalRequest;
 import com.ragcapstone.retrieval.RetrievalResult;
@@ -47,12 +50,17 @@ public class QueryVectorsTool {
   private static final double SCORE_SCALE = 10_000.0;
 
   private final RetrievalService service;
+  private final RetrievalAuditLogger audit;
   private final RetrievalProperties props;
   private final EmbeddingModelProperties model;
 
   public QueryVectorsTool(
-      RetrievalService service, RetrievalProperties props, EmbeddingModelProperties model) {
+      RetrievalService service,
+      RetrievalAuditLogger audit,
+      RetrievalProperties props,
+      EmbeddingModelProperties model) {
     this.service = service;
+    this.audit = audit;
     this.props = props;
     this.model = model;
   }
@@ -79,16 +87,46 @@ public class QueryVectorsTool {
   }
 
   private QueryVectorsResult run(Call call) {
-    if (call.text == null || call.text.isBlank()) {
-      throw new ValidationError("The question is empty.");
+    // Blank text and out-of-range limits are the service's to reject, so it audits them.
+    try {
+      call.request =
+          new RetrievalRequest(
+              call.text, configuredAccess(), wholeNumber(call.topK), number(call.threshold));
+    } catch (ValidationError wrongType) {
+      auditWrongType(call);
+      throw wrongType;
     }
-    RetrievalRequest request =
-        new RetrievalRequest(
-            call.text, configuredAccess(), wholeNumber(call.topK), number(call.threshold));
-    RetrievalLimits limits = RetrievalLimits.resolve(request, props);
-    call.resolvedTopK = limits.topK();
-    call.resolvedThreshold = limits.similarityThreshold();
-    return mapped(service.retrieve(request, CALLER));
+    return mapped(service.retrieve(call.request, CALLER));
+  }
+
+  /** Type errors are only visible here, so this is the one rejection the tool audits itself. */
+  private void auditWrongType(Call call) {
+    RetrievalRequest raw = new RetrievalRequest(call.text, configuredAccess(), null, null);
+    audit.record(
+        new AuditEntry(
+            CALLER,
+            raw,
+            null,
+            null,
+            model.model(),
+            AuditOutcome.REJECTED_VALIDATION,
+            List.of(),
+            call.elapsedMs()));
+  }
+
+  /** The limits to show on an error: the call's own when valid, none when they were the problem. */
+  private void resolveLimitsFor(Call call) {
+    if (call.request == null) {
+      return;
+    }
+    try {
+      RetrievalLimits limits = RetrievalLimits.resolve(call.request, props);
+      call.resolvedTopK = limits.topK();
+      call.resolvedThreshold = limits.similarityThreshold();
+    } catch (ValidationError invalidLimits) {
+      call.resolvedTopK = null;
+      call.resolvedThreshold = null;
+    }
   }
 
   private AccessFilter configuredAccess() {
@@ -158,6 +196,7 @@ public class QueryVectorsTool {
 
   private QueryVectorsResult failed(Throwable failure, Call call) {
     String requestId = call.requestId;
+    resolveLimitsFor(call);
     ErrorView error;
     if (failure instanceof AppError app) {
       error = new ErrorView(app.code(), app.getMessage());
@@ -183,13 +222,17 @@ public class QueryVectorsTool {
     }
   }
 
-  /** One tool call: its input, its request ID and clock, and the limits once they are valid. */
+  /**
+   * One tool call: its input, its request ID and clock, and, once built, its request and the limits
+   * to show.
+   */
   private static final class Call {
     private final String text;
     private final JsonNode topK;
     private final JsonNode threshold;
     private final String requestId = UUID.randomUUID().toString();
     private final long startNanos = System.nanoTime();
+    private RetrievalRequest request;
     private Integer resolvedTopK;
     private Double resolvedThreshold;
 

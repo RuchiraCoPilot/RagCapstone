@@ -9,6 +9,8 @@ import com.ragcapstone.support.FakeEmbeddingConfig;
 import com.ragcapstone.support.FakeEmbeddingModel;
 import com.ragcapstone.support.McpModeIntegrationTest;
 import com.ragcapstone.support.RetrievalTestData;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -120,5 +122,22 @@ class QueryVectorsMcpTest extends McpModeIntegrationTest {
     fake.failAlways(() -> new IllegalStateException("boom"));
     assertThat(call(Map.of("text", RetrievalTestData.QUERY_TEXT)).get("error").get("code").asText())
         .isEqualTo("EMBEDDING_SERVICE_ERROR");
+  }
+
+  @Test
+  void everyRejectedCallWritesExactlyOneAuditLine() throws Exception {
+    Path file = Path.of("logs", "retrieval-audit.log");
+    long before = Files.exists(file) ? Files.readAllLines(file).size() : 0;
+    call(Map.of("text", "   "));
+    call(Map.of("text", RetrievalTestData.QUERY_TEXT, "topK", 51));
+    call(Map.of("text", RetrievalTestData.QUERY_TEXT, "topK", "abc"));
+    call(Map.of("text", RetrievalTestData.QUERY_TEXT, "similarityThreshold", "abc"));
+    List<String> lines = Files.readAllLines(file).stream().skip(before).toList();
+    assertThat(lines).hasSize(4);
+    for (String line : lines) {
+      JsonNode audit = JSON.readTree(line);
+      assertThat(audit.get("outcome").asText()).isEqualTo("REJECTED_VALIDATION");
+      assertThat(audit.get("caller").asText()).isEqualTo("mcp:query_vectors");
+    }
   }
 }

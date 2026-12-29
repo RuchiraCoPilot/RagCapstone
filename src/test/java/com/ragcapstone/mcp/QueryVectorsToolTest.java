@@ -15,10 +15,13 @@ import com.ragcapstone.config.RetrievalProperties;
 import com.ragcapstone.error.ExternalServiceError;
 import com.ragcapstone.error.ValidationError;
 import com.ragcapstone.retrieval.AccessFilter;
+import com.ragcapstone.retrieval.AuditEntry;
+import com.ragcapstone.retrieval.AuditOutcome;
 import com.ragcapstone.retrieval.DatabaseUnavailableError;
 import com.ragcapstone.retrieval.EmbeddingNotConfiguredError;
 import com.ragcapstone.retrieval.QueryRejectedError;
 import com.ragcapstone.retrieval.QueryTooLongError;
+import com.ragcapstone.retrieval.RetrievalAuditLogger;
 import com.ragcapstone.retrieval.RetrievalRequest;
 import com.ragcapstone.retrieval.RetrievalResult;
 import com.ragcapstone.retrieval.RetrievalService;
@@ -46,9 +49,10 @@ class QueryVectorsToolTest {
           0.75,
           512,
           new RetrievalProperties.Access("local", List.of("internal"), List.of("reader")));
+  private final RetrievalAuditLogger audit = mock(RetrievalAuditLogger.class);
   private final QueryVectorsTool tool =
       new QueryVectorsTool(
-          service, props, new EmbeddingModelProperties("gemini-embedding-001", 768));
+          service, audit, props, new EmbeddingModelProperties("gemini-embedding-001", 768));
 
   private static RetrievedChunk chunk(int index, double score, String text, List<String> flags) {
     return new RetrievedChunk(
@@ -168,13 +172,13 @@ class QueryVectorsToolTest {
   }
 
   @Test
-  void wrongTypedOptionsAreValidationErrors() throws Exception {
+  void wrongTypedOptionsAreRejectedHereAndAuditedOnceEach() throws Exception {
     when(service.retrieve(any(), any())).thenReturn(result(List.of()));
     List<Object[]> bad = new ArrayList<>();
-    for (Object topK : new Object[] {5.5, "5", true, 0, 51, 1e10, -1}) {
+    for (Object topK : new Object[] {5.5, "5", true, 1e10}) {
       bad.add(new Object[] {topK, null});
     }
-    for (Object threshold : new Object[] {"0.5", true, 1.5}) {
+    for (Object threshold : new Object[] {"0.5", true}) {
       bad.add(new Object[] {null, threshold});
     }
     for (Object[] b : bad) {
@@ -184,6 +188,39 @@ class QueryVectorsToolTest {
           .isEqualTo("VALIDATION_ERROR");
     }
     verify(service, never()).retrieve(any(), any());
+    ArgumentCaptor<AuditEntry> entries = ArgumentCaptor.forClass(AuditEntry.class);
+    verify(audit, org.mockito.Mockito.times(bad.size())).record(entries.capture());
+    for (AuditEntry entry : entries.getAllValues()) {
+      assertThat(entry.outcome()).isEqualTo(AuditOutcome.REJECTED_VALIDATION);
+      assertThat(entry.caller()).isEqualTo("mcp:query_vectors");
+      assertThat(entry.request().query()).isEqualTo("a question");
+      assertThat(entry.chunks()).isEmpty();
+    }
+  }
+
+  @Test
+  void rangeAndBlankChecksBelongToTheServiceSoItAuditsThem() throws Exception {
+    when(service.retrieve(any(), any())).thenThrow(new ValidationError("rejected by the service"));
+    JsonNode outOfRange = call("a question", 51, null);
+    JsonNode blank = call("   ", null, null);
+    JsonNode missing = call(null, null, null);
+    for (JsonNode json : List.of(outOfRange, blank, missing)) {
+      assertThat(json.get("error").get("code").asText()).isEqualTo("VALIDATION_ERROR");
+    }
+    ArgumentCaptor<RetrievalRequest> captor = ArgumentCaptor.forClass(RetrievalRequest.class);
+    verify(service, org.mockito.Mockito.times(3))
+        .retrieve(captor.capture(), eq("mcp:query_vectors"));
+    assertThat(captor.getAllValues().get(0).topK()).isEqualTo(51);
+    assertThat(captor.getAllValues().get(1).query()).isEqualTo("   ");
+    assertThat(captor.getAllValues().get(2).query()).isNull();
+    verify(audit, never()).record(any());
+    assertThat(outOfRange.get("query").get("topK").isNull()).isTrue();
+    assertThat(blank.get("query").get("topK").asInt()).isEqualTo(5);
+  }
+
+  @Test
+  void validOptionsReachTheService() throws Exception {
+    when(service.retrieve(any(), any())).thenReturn(result(List.of()));
     for (Object[] ok : new Object[][] {{5.0, null}, {5, null}, {null, 1}, {null, 0.5}}) {
       assertThat(call("a question", ok[0], ok[1]).get("error").isNull()).isTrue();
     }
@@ -191,15 +228,7 @@ class QueryVectorsToolTest {
     verify(service, org.mockito.Mockito.times(4)).retrieve(captor.capture(), any());
     assertThat(captor.getAllValues().get(0).topK()).isEqualTo(5);
     assertThat(captor.getAllValues().get(2).similarityThreshold()).isEqualTo(1.0);
-  }
-
-  @Test
-  void blankOrMissingTextIsAValidationError() throws Exception {
-    for (String text : new String[] {null, "", "   "}) {
-      assertThat(call(text, null, null).get("error").get("code").asText())
-          .isEqualTo("VALIDATION_ERROR");
-    }
-    verify(service, never()).retrieve(any(), any());
+    verify(audit, never()).record(any());
   }
 
   @Test
