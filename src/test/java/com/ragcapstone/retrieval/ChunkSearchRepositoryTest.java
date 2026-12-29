@@ -175,9 +175,13 @@ class ChunkSearchRepositoryTest extends RetrievalIntegrationTest {
 
   @Test
   void unreachableDatabaseIsDatabaseUnavailable() {
-    PgvectorTestDatabase dead = PgvectorTestDatabase.startNew();
-    String url = dead.jdbcUrl("rag") + "?connectTimeout=3";
-    dead.stop();
+    int closedPort;
+    try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+      closedPort = socket.getLocalPort();
+    } catch (java.io.IOException e) {
+      throw new java.io.UncheckedIOException(e);
+    }
+    String url = "jdbc:postgresql://localhost:" + closedPort + "/rag?connectTimeout=3";
     DriverManagerDataSource ds =
         new DriverManagerDataSource(
             url, PgvectorTestDatabase.APP_USER, PgvectorTestDatabase.APP_PASSWORD);

@@ -1,7 +1,10 @@
 package com.ragcapstone.support;
 
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -27,6 +30,20 @@ public abstract class McpModeIntegrationTest {
             db.jdbcUrl("rag"), PgvectorTestDatabase.APP_USER, PgvectorTestDatabase.APP_PASSWORD)
         .load()
         .migrate();
+  }
+
+  /** Writes test rows as the app role (the server under test only has the read-only role). */
+  protected RetrievalTestData data;
+
+  @BeforeEach
+  void prepareTestData() {
+    DriverManagerDataSource ds =
+        new DriverManagerDataSource(
+            PgvectorTestDatabase.shared().jdbcUrl("rag"),
+            PgvectorTestDatabase.APP_USER,
+            PgvectorTestDatabase.APP_PASSWORD);
+    new JdbcTemplate(ds).execute("TRUNCATE ingestion_audit_records, documents CASCADE");
+    data = new RetrievalTestData(ds);
   }
 
   @DynamicPropertySource
