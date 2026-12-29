@@ -47,22 +47,24 @@ Get-Content .env | Where-Object { $_ -match '^\s*[^#\s].*=' } | ForEach-Object {
 curl http://127.0.0.1:8080/actuator/health
 ```
 
-The response is `{"status":"UP"}`. When the database is unreachable it is `503` with `{"status":"DOWN"}`. Without `GEMINI_API_KEY` the app refuses to start and the error names that variable. The same goes for `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`: they have no defaults.
+The response is `{"status":"UP"}`. When the database is unreachable it is `503` with `{"status":"DOWN"}`. Without `GEMINI_API_KEY` the app refuses to start and the error names that variable. The same goes for `RAG_API_KEY` (at least 32 characters), `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`: they have no defaults.
 
 ## Project MCP server for Claude Code
 
 The same jar runs as a read-only MCP server (profile `mcp`, over stdio) that Claude Code can use for debugging.
 
 1. Build the jar: `./mvnw -DskipTests package`
-2. Export `DB_URL`, `MCP_DB_USERNAME` and `MCP_DB_PASSWORD` in the shell Claude Code is started from.
+2. Export `DB_URL`, `MCP_DB_USERNAME` and `MCP_DB_PASSWORD` in the shell Claude Code is started from. Also export `RAG_API_KEY` if you want to use `run_ingestion_test`; the other tools work without it.
 3. Open the project in Claude Code and approve the `rag-debug` server from `.mcp.json`.
 
 Tools:
 
 - `check_pgvector`: whether the database is reachable, the PostgreSQL and pgvector versions, and estimated rows and sizes per table. Read-only.
 - `get_embedding_model_info`: the embedding provider, model and dimensions from `application.yml`.
+- `inspect_chunks`: one stored document's details and a page of its chunks (text, offsets, pages, token count, access tags, embedding size). Arguments: `documentId`, optional `offset` (default 0) and `limit` (1 to 100, default 20). Chunks held for review are listed without their text. Chunk text is untrusted data.
+- `run_ingestion_test`: uploads the bundled 10-page sample to the running app and checks the stored chunks. Needs the app running and `RAG_API_KEY` exported; without it the tool answers `"RAG_API_KEY is not set"`.
 
-The server needs no Gemini key. Its log is `logs/mcp.log` (git-ignored).
+The server needs no Gemini key and no write access to the database. Its log is `logs/mcp.log` (git-ignored).
 
 ## Ingestion
 
@@ -80,12 +82,45 @@ Each chunk carries its document ID, chunk index, character offsets, document nam
 | `rag.screening.boundary-window-tokens` | `50` | Tokens on each side of a chunk boundary that are scanned |
 | `rag.screening.density-threshold` | `0.05` | Share of injection-phrase tokens above which a chunk is flagged |
 
-- The result is returned in memory. Nothing is stored, embedded or exposed over HTTP until TKT-3.
+- `DocumentProcessingService` itself only returns chunks in memory. Storing them, embedding them and the HTTP endpoint are described under [Ingesting documents](#ingesting-documents).
 - Offsets are character positions in the cleaned, redacted text, not in the original file.
 - Personal data and secrets are replaced by markers such as `[REDACTED:EMAIL]` before the text is chunked.
-- Documents and chunks that look like prompt injection, or contain hidden text, are only marked here. They must be quarantined once storage exists (TKT-3).
+- Documents and chunks that look like prompt injection, or contain hidden text, are only marked here. Held-back chunks are described under [Ingesting documents](#ingesting-documents).
 - Logs never contain document text, metadata or redacted values. Redaction counts and screening decisions go to the `ragcapstone.security` logger.
 - Run the tests with `./mvnw verify`.
+
+## Ingesting documents
+
+1. Set `RAG_API_KEY` in `.env` (at least 32 characters; the app refuses to start without it) and export it as described above.
+2. Upload a file:
+
+```bash
+curl -F "file=@handbook.pdf" -H "X-API-Key: $RAG_API_KEY" http://127.0.0.1:8080/api/ingest
+```
+
+A new document answers `201`, a document with the same name that was replaced answers `200`:
+
+```json
+{"data":{"documentId":"6f1c1c52-3a7e-4d0b-9a0e-0d3c1d7c9b11","name":"handbook.pdf","chunkCount":12,"quarantinedChunkCount":0,"replaced":false},"meta":{"requestId":"..."}}
+```
+
+Limits: 10 uploads per minute (per client address and per key), 20 MB per file, 500 documents. Errors use the same envelope with a code:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | No file, an empty file, more than one file or an unknown field |
+| 401 | `AUTHENTICATION_REQUIRED` | Missing or wrong `X-API-Key` |
+| 413 | `FILE_TOO_LARGE` | The file is over 20 MB |
+| 415 | `UNSUPPORTED_FILE_TYPE` | Not a PDF, DOCX, PPTX or HTML file |
+| 422 | `UNREADABLE_DOCUMENT`, `EMPTY_DOCUMENT`, `DOCUMENT_QUARANTINED` | Corrupt, encrypted or image-only file; the whole upload was held for review |
+| 429 | `RATE_LIMITED` | Too many uploads; see the `Retry-After` header |
+| 502 | `EMBEDDING_SERVICE_ERROR` | Gemini failed after retries; the previous version, if any, is kept |
+
+**Held for review.** A chunk that looks like prompt injection is not stored as searchable text. Only the flagged chunks are held when the rest is clean; the whole upload is held (422) when every chunk is flagged or the document has hidden text or a suspicious metadata field. Held chunks are kept for 30 days for a person to look at.
+
+**Retention.** Stored chunks stay until the document is replaced. Held chunks are deleted after 30 days and audit records after 90 days by a job that runs daily at 03:30 (`rag.retention.*`).
+
+**Smoke test.** `ragcapstone-smoke-test.pdf` is reserved for `run_ingestion_test`. Its document stays in the library after the test.
 
 ## Tests
 
@@ -110,5 +145,6 @@ No test calls Gemini or any external service.
 | `MCP_DB_USERNAME` | MCP server | Read-only database user, `rag_readonly` |
 | `MCP_DB_PASSWORD` | MCP server | Same as `RAG_READONLY_PASSWORD` |
 | `GEMINI_API_KEY` | App | Google Gemini API key (required) |
+| `RAG_API_KEY` | App, MCP server | Key for `POST /api/ingest`, at least 32 characters (required by the app; optional for the MCP server) |
 
 Model names, temperature and embedding dimensions live in `src/main/resources/application.yml`. Secrets are never committed. The `rag.*` ingestion settings are described under [Ingestion](#ingestion).

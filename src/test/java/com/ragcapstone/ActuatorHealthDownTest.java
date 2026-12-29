@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ragcapstone.support.AppModeIntegrationTest;
 import com.ragcapstone.support.PgvectorTestDatabase;
 import java.time.Duration;
 import org.awaitility.Awaitility;
@@ -21,6 +22,7 @@ import org.springframework.test.context.DynamicPropertySource;
     properties = {
       "spring.ai.google.genai.api-key=test-key",
       "spring.ai.google.genai.embedding.api-key=test-key",
+      "rag.ingest.api-key=" + AppModeIntegrationTest.TEST_API_KEY,
       "spring.datasource.hikari.connection-timeout=2000"
     })
 class ActuatorHealthDownTest {

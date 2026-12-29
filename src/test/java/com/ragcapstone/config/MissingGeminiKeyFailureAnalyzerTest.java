@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.ragcapstone.Application;
+import com.ragcapstone.support.AppModeIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -19,6 +20,7 @@ class MissingGeminiKeyFailureAnalyzerTest {
                 .run(
                     "--spring.ai.google.genai.api-key=" + keyValue,
                     "--spring.ai.google.genai.embedding.api-key=x",
+                    "--rag.ingest.api-key=" + AppModeIntegrationTest.TEST_API_KEY,
                     "--spring.datasource.url=jdbc:postgresql://127.0.0.1:1/rag",
                     "--spring.datasource.username=u",
                     "--spring.datasource.password=p",

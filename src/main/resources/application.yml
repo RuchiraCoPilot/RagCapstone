@@ -12,7 +12,20 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
   ai:
+    retry:
+      max-attempts: 1          # retries are done by ResilientEmbeddingModel (rag.embedding.retry)
+    vectorstore:
+      pgvector:
+        initialize-schema: false   # Flyway creates document_chunks
+        table-name: document_chunks
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 768
     mcp:
       server:
         enabled: false          # switched on by the mcp profile only
@@ -46,6 +59,29 @@ management:
       show-details: never
       show-components: never
 rag:
+  embedding:
+    batch-size: 100
+    retry:
+      max-retries: 3
+      initial-backoff: 1s
+      multiplier: 2
+      max-backoff: 4s
+  ingest:
+    api-key: ${RAG_API_KEY:}
+    connector-id: http-upload
+    rate-limit-per-minute: 10
+    rate-limit-max-identities: 10000
+    max-documents: 500
+    transaction-timeout: 120s
+  retention:
+    quarantined-chunks: 30d
+    audit-records: 90d
+    cron: "0 30 3 * * *"
+    batch-size: 1000
+  mcp:
+    app-base-url: http://127.0.0.1:8080
+    smoke-test-timeout: 120s
+    api-key: ${RAG_API_KEY:}
   chunking:
     chunk-size-tokens: 512
     overlap-tokens: 50

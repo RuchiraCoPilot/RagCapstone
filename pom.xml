@@ -32,6 +32,8 @@
     <pdfbox.version>3.0.7</pdfbox.version>
     <poi.version>5.5.1</poi.version>
     <bouncycastle.version>1.87</bouncycastle.version>
+    <!-- Same version Spring AI 1.1.8 uses; declared because the code imports it (OSS-11) -->
+    <google-genai.version>1.37.0</google-genai.version>
   </properties>
 
   <dependencyManagement>
@@ -72,6 +74,13 @@
     <dependency><groupId>org.springframework.ai</groupId><artifactId>spring-ai-starter-model-google-genai-embedding</artifactId>
       <exclusions><exclusion><groupId>commons-logging</groupId><artifactId>commons-logging</artifactId></exclusion></exclusions></dependency>
     <dependency><groupId>org.springframework.ai</groupId><artifactId>spring-ai-starter-mcp-server</artifactId></dependency>
+    <!-- Vector storage (TKT-3); version from the Spring AI BOM -->
+    <dependency><groupId>org.springframework.ai</groupId><artifactId>spring-ai-starter-vector-store-pgvector</artifactId>
+      <exclusions><exclusion><groupId>commons-logging</groupId><artifactId>commons-logging</artifactId></exclusion></exclusions></dependency>
+    <!-- Already on the classpath through Spring AI; ResilientEmbeddingModel imports its ApiException (OSS-11) -->
+    <dependency><groupId>com.google.genai</groupId><artifactId>google-genai</artifactId><version>${google-genai.version}</version>
+      <!-- httpclient 4 brings the real commons-logging jar, which prints to stdout, which MCP owns -->
+      <exclusions><exclusion><groupId>commons-logging</groupId><artifactId>commons-logging</artifactId></exclusion></exclusions></dependency>
 
     <!-- Imported directly by the end-to-end MCP test only. Already a compile dependency of
          spring-ai-mcp; declared here (default scope, so it is not downgraded) because the test imports it (OSS-11). -->
