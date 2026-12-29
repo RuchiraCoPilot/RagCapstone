@@ -67,29 +67,27 @@ public class QueryVectorsTool {
       @ToolParam(description = "The question to search for") String text,
       @ToolParam(required = false, description = "Whole number 1-50") JsonNode topK,
       @ToolParam(required = false, description = "Number 0.0-1.0") JsonNode similarityThreshold) {
-    long start = System.nanoTime();
-    String requestId = UUID.randomUUID().toString();
-    MDC.put(RequestIdFilter.MDC_KEY, requestId);
-    Resolved resolved = new Resolved();
+    Call call = new Call(text, topK, similarityThreshold);
+    MDC.put(RequestIdFilter.MDC_KEY, call.requestId);
     try {
-      return run(text, topK, similarityThreshold, resolved);
+      return run(call);
     } catch (Throwable failure) {
-      return failed(failure, requestId, resolved, elapsedMs(start));
+      return failed(failure, call);
     } finally {
       MDC.remove(RequestIdFilter.MDC_KEY);
     }
   }
 
-  private QueryVectorsResult run(
-      String text, JsonNode topK, JsonNode threshold, Resolved resolved) {
-    if (text == null || text.isBlank()) {
+  private QueryVectorsResult run(Call call) {
+    if (call.text == null || call.text.isBlank()) {
       throw new ValidationError("The question is empty.");
     }
     RetrievalRequest request =
-        new RetrievalRequest(text, configuredAccess(), wholeNumber(topK), number(threshold));
+        new RetrievalRequest(
+            call.text, configuredAccess(), wholeNumber(call.topK), number(call.threshold));
     RetrievalLimits limits = RetrievalLimits.resolve(request, props);
-    resolved.topK = limits.topK();
-    resolved.threshold = limits.similarityThreshold();
+    call.resolvedTopK = limits.topK();
+    call.resolvedThreshold = limits.similarityThreshold();
     return mapped(service.retrieve(request, CALLER));
   }
 
@@ -158,8 +156,8 @@ public class QueryVectorsTool {
         c.flags());
   }
 
-  private QueryVectorsResult failed(
-      Throwable failure, String requestId, Resolved resolved, long latencyMs) {
+  private QueryVectorsResult failed(Throwable failure, Call call) {
+    String requestId = call.requestId;
     ErrorView error;
     if (failure instanceof AppError app) {
       error = new ErrorView(app.code(), app.getMessage());
@@ -172,8 +170,9 @@ public class QueryVectorsTool {
           failure.getClass().getName());
     }
     QueryInfo info =
-        new QueryInfo(null, resolved.topK, resolved.threshold, model.model(), model.dimensions());
-    return new QueryVectorsResult(info, 0, CONTENT_NOTICE, List.of(), latencyMs, error);
+        new QueryInfo(
+            null, call.resolvedTopK, call.resolvedThreshold, model.model(), model.dimensions());
+    return new QueryVectorsResult(info, 0, CONTENT_NOTICE, List.of(), call.elapsedMs(), error);
   }
 
   private static void logAppError(String requestId, String code) {
@@ -184,13 +183,24 @@ public class QueryVectorsTool {
     }
   }
 
-  private static long elapsedMs(long startNanos) {
-    return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
-  }
+  /** One tool call: its input, its request ID and clock, and the limits once they are valid. */
+  private static final class Call {
+    private final String text;
+    private final JsonNode topK;
+    private final JsonNode threshold;
+    private final String requestId = UUID.randomUUID().toString();
+    private final long startNanos = System.nanoTime();
+    private Integer resolvedTopK;
+    private Double resolvedThreshold;
 
-  /** The limits the call ended up with, when its inputs were valid. */
-  private static final class Resolved {
-    private Integer topK;
-    private Double threshold;
+    private Call(String text, JsonNode topK, JsonNode threshold) {
+      this.text = text;
+      this.topK = topK;
+      this.threshold = threshold;
+    }
+
+    private long elapsedMs() {
+      return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+    }
   }
 }

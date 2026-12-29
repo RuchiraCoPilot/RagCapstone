@@ -43,27 +43,27 @@ public class RetrievalService {
   }
 
   public RetrievalResult retrieve(RetrievalRequest request, String caller) {
-    long start = System.nanoTime();
-    Limits limits = new Limits(request.topK(), request.similarityThreshold());
+    Call call = new Call(request, caller);
     try {
-      RetrievalResult result = run(request, limits, start);
+      RetrievalResult result = run(call);
       AuditOutcome outcome = result.chunks().isEmpty() ? AuditOutcome.EMPTY : AuditOutcome.RETURNED;
-      record(caller, request, limits, outcome, result.chunks(), start);
+      record(call, outcome, result.chunks());
       return result;
     } catch (RuntimeException failure) {
-      record(caller, request, limits, outcomeOf(failure), List.of(), start);
+      record(call, outcomeOf(failure), List.of());
       throw failure;
     }
   }
 
-  private RetrievalResult run(RetrievalRequest request, Limits limits, long start) {
+  private RetrievalResult run(Call call) {
+    RetrievalRequest request = call.request;
     if (request.access() == null) {
       throw new ValidationError("The access filter is required.");
     }
     request.access().requireValid();
     RetrievalLimits resolved = RetrievalLimits.resolve(request, props);
-    limits.topK = resolved.topK();
-    limits.threshold = resolved.similarityThreshold();
+    call.topK = resolved.topK();
+    call.threshold = resolved.similarityThreshold();
     GuardedQuery guarded = guard.check(request.query());
     float[] vector = embedding.embed(guarded.redactedText());
     List<ChunkHit> hits =
@@ -76,26 +76,20 @@ public class RetrievalService {
         resolved.similarityThreshold(),
         embedding.modelName(),
         embedding.dimensions(),
-        elapsedMs(start));
+        call.elapsedMs());
   }
 
-  private void record(
-      String caller,
-      RetrievalRequest request,
-      Limits limits,
-      AuditOutcome outcome,
-      List<RetrievedChunk> chunks,
-      long start) {
+  private void record(Call call, AuditOutcome outcome, List<RetrievedChunk> chunks) {
     audit.record(
         new AuditEntry(
-            caller,
-            request,
-            limits.topK,
-            limits.threshold,
+            call.caller,
+            call.request,
+            call.topK,
+            call.threshold,
             embedding.modelName(),
             outcome,
             chunks,
-            elapsedMs(start)));
+            call.elapsedMs()));
   }
 
   private static AuditOutcome outcomeOf(RuntimeException failure) {
@@ -110,18 +104,23 @@ public class RetrievalService {
     };
   }
 
-  private static long elapsedMs(long startNanos) {
-    return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
-  }
-
-  /** The limits as far as they are known when the call ends, for the audit entry. */
-  private static final class Limits {
+  /** One call's request, caller, clock and the limits as far as they are known, for the audit. */
+  private static final class Call {
+    private final RetrievalRequest request;
+    private final String caller;
+    private final long startNanos = System.nanoTime();
     private Integer topK;
     private Double threshold;
 
-    private Limits(Integer topK, Double threshold) {
-      this.topK = topK;
-      this.threshold = threshold;
+    private Call(RetrievalRequest request, String caller) {
+      this.request = request;
+      this.caller = caller;
+      this.topK = request.topK();
+      this.threshold = request.similarityThreshold();
+    }
+
+    private long elapsedMs() {
+      return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
     }
   }
 }

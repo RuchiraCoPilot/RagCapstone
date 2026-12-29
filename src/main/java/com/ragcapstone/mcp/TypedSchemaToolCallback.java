@@ -30,8 +30,8 @@ final class TypedSchemaToolCallback implements ToolCallback {
     try {
       JsonNode schema = JSON.readTree(original.inputSchema());
       ObjectNode properties = (ObjectNode) schema.get("properties");
-      retype(properties, "topK", "integer", 1, maxTopK);
-      retype(properties, "similarityThreshold", "number", 0.0, 1.0);
+      retype((ObjectNode) properties.get("topK"), new Bounds("integer", 1, maxTopK));
+      retype((ObjectNode) properties.get("similarityThreshold"), new Bounds("number", 0.0, 1.0));
       return ToolDefinition.builder()
           .name(original.name())
           .description(original.description())
@@ -42,12 +42,12 @@ final class TypedSchemaToolCallback implements ToolCallback {
     }
   }
 
-  private static void retype(
-      ObjectNode properties, String name, String type, Number minimum, Number maximum) {
-    ObjectNode property = (ObjectNode) properties.get(name);
-    property.put("type", type);
-    property.set("minimum", JSON.valueToTree(minimum));
-    property.set("maximum", JSON.valueToTree(maximum));
+  private record Bounds(String type, Number minimum, Number maximum) {}
+
+  private static void retype(ObjectNode property, Bounds bounds) {
+    property.put("type", bounds.type());
+    property.set("minimum", JSON.valueToTree(bounds.minimum()));
+    property.set("maximum", JSON.valueToTree(bounds.maximum()));
   }
 
   @Override

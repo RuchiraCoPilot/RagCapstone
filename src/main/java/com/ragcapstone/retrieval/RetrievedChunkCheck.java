@@ -49,9 +49,9 @@ public class RetrievedChunkCheck {
             .toList();
     if (!categories.isEmpty()) {
       SECURITY.warn("event=chunk_withheld chunkId={} categories={}", hit.chunkId(), categories);
-      return toChunk(hit, null, true, categories);
+      return toChunk(hit, null, categories);
     }
-    return toChunk(hit, redact(hit), false, List.of());
+    return toChunk(hit, redact(hit), List.of());
   }
 
   private String redact(ChunkHit hit) {
@@ -63,8 +63,8 @@ public class RetrievedChunkCheck {
     return result.text();
   }
 
-  private static RetrievedChunk toChunk(
-      ChunkHit hit, String text, boolean withheld, List<String> flags) {
+  /** A chunk is withheld exactly when it carries flags. */
+  private static RetrievedChunk toChunk(ChunkHit hit, String text, List<String> flags) {
     return new RetrievedChunk(
         hit.chunkId(),
         hit.documentId(),
@@ -76,7 +76,7 @@ public class RetrievedChunkCheck {
         hit.endOffset(),
         text,
         hit.score(),
-        withheld,
+        !flags.isEmpty(),
         flags);
   }
 }
