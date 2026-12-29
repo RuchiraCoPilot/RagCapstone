@@ -64,6 +64,29 @@ Tools:
 
 The server needs no Gemini key. Its log is `logs/mcp.log` (git-ignored).
 
+## Ingestion
+
+`DocumentProcessingService.process(List<DocumentSource>)` turns PDF, DOCX, PPTX and HTML files into text chunks that can be traced back to their source. The file type is detected from the content, never from the file name. Anything else is skipped with a clear message, and a corrupt or encrypted file never stops the rest of the batch.
+
+Each chunk carries its document ID, chunk index, character offsets, document name and, for PDFs, its first and last page. Chunks hold at most 512 tokens, end at a sentence break where they can, and overlap by 50 tokens. These and the other limits are settings in `src/main/resources/application.yml`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `rag.chunking.chunk-size-tokens` | `512` | Largest chunk, in cl100k_base tokens |
+| `rag.chunking.overlap-tokens` | `50` | Largest overlap between neighbouring chunks; must be smaller than the chunk size |
+| `rag.ingestion.max-extracted-characters` | `2000000` | Text limit per document; a larger one is skipped |
+| `rag.ingestion.parse-timeout` | `60s` | Time limit for reading one document |
+| `rag.ingestion.access.*` | `local` / `internal` / `[reader]` | Access tags copied onto every chunk |
+| `rag.screening.boundary-window-tokens` | `50` | Tokens on each side of a chunk boundary that are scanned |
+| `rag.screening.density-threshold` | `0.05` | Share of injection-phrase tokens above which a chunk is flagged |
+
+- The result is returned in memory. Nothing is stored, embedded or exposed over HTTP until TKT-3.
+- Offsets are character positions in the cleaned, redacted text, not in the original file.
+- Personal data and secrets are replaced by markers such as `[REDACTED:EMAIL]` before the text is chunked.
+- Documents and chunks that look like prompt injection, or contain hidden text, are only marked here. They must be quarantined once storage exists (TKT-3).
+- Logs never contain document text, metadata or redacted values. Redaction counts and screening decisions go to the `ragcapstone.security` logger.
+- Run the tests with `./mvnw verify`.
+
 ## Tests
 
 ```bash
@@ -88,4 +111,4 @@ No test calls Gemini or any external service.
 | `MCP_DB_PASSWORD` | MCP server | Same as `RAG_READONLY_PASSWORD` |
 | `GEMINI_API_KEY` | App | Google Gemini API key (required) |
 
-Model names, temperature and embedding dimensions live in `src/main/resources/application.yml`. Secrets are never committed.
+Model names, temperature and embedding dimensions live in `src/main/resources/application.yml`. Secrets are never committed. The `rag.*` ingestion settings are described under [Ingestion](#ingestion).
