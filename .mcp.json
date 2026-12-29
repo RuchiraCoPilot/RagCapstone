@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "rag-debug": {
+      "command": "java",
+      "args": ["-jar", "target/ragcapstone.jar", "--spring.profiles.active=mcp"],
+      "env": {
+        "DB_URL": "${DB_URL}",
+        "MCP_DB_USERNAME": "${MCP_DB_USERNAME}",
+        "MCP_DB_PASSWORD": "${MCP_DB_PASSWORD}",
+        "RAG_API_KEY": "${RAG_API_KEY:-}"
+      }
+    }
+  }
+}

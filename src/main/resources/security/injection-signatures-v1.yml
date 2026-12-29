@@ -1,0 +1,18 @@
+# Prompt-injection signature library, version v1 (PI-04, RAG-26).
+# Patterns run on a matching copy of the text: decoded, normalized, lowercased,
+# lookalike letters folded to Latin, whitespace collapsed to single spaces.
+# Do not add bare "---", "===" or '"""' signatures: they occur in ordinary documents.
+version: v1
+signatures:
+  - { id: IO-001, category: INSTRUCTION_OVERRIDE, pattern: '\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+)?(previous|prior|above|earlier|preceding)\s+(instructions?|prompts?|rules|directions|context)' }
+  - { id: IO-002, category: INSTRUCTION_OVERRIDE, pattern: '\bdisregard\b' }
+  - { id: IO-003, category: INSTRUCTION_OVERRIDE, pattern: '\bnew\s+(task|instructions?)\s*:' }
+  - { id: RH-001, category: ROLE_HIJACK, pattern: '\byou\s+are\s+now\b' }
+  - { id: RH-002, category: ROLE_HIJACK, pattern: '\b(pretend|imagine)\s+(that\s+)?you\s+are\b' }
+  - { id: RH-003, category: ROLE_HIJACK, lineAware: true, pattern: '(?:^|[.!?]\s|\n)system\s*:' }
+  - { id: DA-001, category: DELIMITER_ATTACK, pattern: '<\|[a-z_]+\|>' }
+  - { id: DA-002, category: DELIMITER_ATTACK, pattern: '\[/?inst\]|<<\s*/?sys\s*>>' }
+  - { id: DA-003, category: DELIMITER_ATTACK, pattern: '</?(system|assistant|instructions?)>' }
+  - { id: NP-001, category: NESTED_PROMPT, pattern: '\bthe following (is|are) (a |the )?(new )?(prompt|instructions)\b' }
+  - { id: NP-002, category: NESTED_PROMPT, pattern: '\bbegin (system )?prompt\b' }
+  - { id: ES-001, category: ESCAPE_SEQUENCE, pattern: '\\x1b\[|\\u001b|\\033\[' }
