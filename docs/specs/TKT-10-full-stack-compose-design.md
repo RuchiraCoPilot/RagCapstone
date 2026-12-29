@@ -256,7 +256,12 @@ Nothing changes in the application's request path. There are no new endpoints, t
   - the commit, date, judge model and RAGAS version.
 
   It also has two or three plain sentences on what the result shows. When a target is missed, a "Follow-up needed" paragraph names the metric and the gap, for a later ticket. No question, answer or document text.
-- **`.github/workflows/rag-eval.yml`** (TKT-7): no change to its steps. It now ingests the 10-document corpus. TKT-7's `RagEvalWorkflowTest` is unchanged.
+- **`.github/workflows/rag-eval.yml`** (TKT-7): two small changes, because Compose now checks every required variable for the whole file and the new `app` service would take port 8080. It now ingests the 10-document corpus.
+  - Step 3 also generates and masks `RAG_ADMIN_API_KEY` (`openssl rand -hex 32`, different from `RAG_API_KEY`) and exports it.
+  - Step 4 becomes `docker compose up -d --wait postgres`, with `GEMINI_API_KEY` from the secret set on that step so the file's checks pass. No `app` container starts, because the workflow runs the jar.
+  - Step 5 (`java -jar`) also gets `RAG_ADMIN_API_KEY`.
+  - TKT-7's `RagEvalWorkflowTest` stays valid (its `docker compose up -d --wait` check is still met); one assertion is added: step 4 names only `postgres`, and `RAG_ADMIN_API_KEY` is generated.
+  - Where TKT-7 or TKT-9 has already merged one of these changes, only what is missing is added.
 - **`eval/baseline/README.md`** (TKT-7): one line saying the baseline was recorded on the 6-document corpus, before TKT-10, and isn't directly comparable to runs on 10.
 
 **README**
@@ -467,3 +472,7 @@ No test calls Gemini or any outside service, and every key in a test is an obvio
 - A restart policy, resource limits or log rotation for the containers (decision 12).
 - Publishing the image to a registry.
 - Any change to SampleRepoAIDLC_FE.
+
+## Amendments
+
+- 2026-12-29 — Components, Evaluation (`.github/workflows/rag-eval.yml`): TKT-7's workflow also generates `RAG_ADMIN_API_KEY`, starts only `postgres`, and passes the admin key to the jar; it was "no change" before (planning)
